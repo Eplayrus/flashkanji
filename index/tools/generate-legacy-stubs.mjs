@@ -53,6 +53,12 @@ async function sitemapPaths() {
   return [...paths];
 }
 
+async function writeLegacyServiceWorkers() {
+  const template = await readFile(fileURLToPath(new URL("./legacy-service-worker.js", import.meta.url)), "utf8");
+  const source = template.replace("__SITE_URL__", SITE_URL);
+  for (const prefix of LEGACY_PREFIXES) await writeFile(path.join(distDir, prefix, "service-worker.js"), source, "utf8");
+}
+
 async function main() {
   await rm(path.join(distDir, "index"), { recursive: true, force: true });
   const paths = await sitemapPaths();
@@ -66,6 +72,7 @@ async function main() {
     }
     // /index/index.html and /index/dist/index.html resolve to the same file as /index/ and /index/dist/.
   }
+  await writeLegacyServiceWorkers();
   console.log(`Legacy redirect stubs written: ${count} under ${LEGACY_PREFIXES.join(", ")}`);
 }
 

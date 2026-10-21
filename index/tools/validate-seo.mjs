@@ -200,6 +200,14 @@ async function validateBuiltDist(sitemapUrls) {
       assert(!/noindex/i.test(html), `dist: stub ${prefix}${pathname} must not be noindex`);
     }
   }
+  // Users with a service worker registered under the old /index/dist/ scope need a kill switch there.
+  for (const prefix of ["/index", "/index/dist"]) {
+    const file = path.join(distDir, prefix, "service-worker.js");
+    assert(existsSync(file), `dist: legacy service worker kill switch missing at ${prefix}/service-worker.js`);
+    const source = await readFile(file, "utf8");
+    assert(source.includes("caches.delete") && source.includes("registration.unregister()") && source.includes("client.navigate"), `dist: ${prefix}/service-worker.js must clear caches, unregister and navigate clients`);
+    assert(source.includes(SITE_URL), `dist: ${prefix}/service-worker.js must point at ${SITE_URL}`);
+  }
   if (thinPages.length) console.warn(`WARNING: ${thinPages.length} indexable pages have <80 chars of static text (thin content), e.g. ${thinPages.slice(0, 3).join(", ")}`);
   const robots = await readFile(path.join(distDir, "robots.txt"), "utf8");
   assert(/Sitemap:\s*https:\/\/flashkanji\.space\/sitemap\.xml/.test(robots), "dist: robots.txt must point to sitemap.xml");
