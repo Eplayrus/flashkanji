@@ -156,6 +156,58 @@ async function validateKanjiSlugSample() {
   assert(existsSync(path.join(PUBLIC_DIR, "en", "kanji", "u7d71-tou", "index.html")), "Missing canonical EN 統 page");
 }
 
+// Built-output checks: run only when dist/ exists (CI runs validate:seo again after build).
+async function validateBuiltDist(sitemapUrls) {
+  const distDir = path.join(ROOT_DIR, "dist");
+  if (!existsSync(distDir)) return false;
+  const htmlFor = (pathname) => path.join(distDir, pathname.replace(/^\/+/, ""), pathname.endsWith(".html") ? "" : "index.html");
+  const SITE_PREFIX = `${SITE_URL}/`;
+  const thinPages = [];
+  for (const url of sitemapUrls) {
+    const pathname = pathFromUrl(url);
+    const file = htmlFor(pathname);
+    assert(existsSync(file), `dist: sitemap URL has no built page ${url}`);
+    const html = await readFile(file, "utf8");
+    assert(!/<meta[^>]+name="robots"[^>]+noindex/i.test(html), `dist ${pathname}: noindex`);
+    assert(!/<meta[^>]+name="keywords"/i.test(html), `dist ${pathname}: meta keywords must be removed`);
+    const canonical = extractOne(/<link rel="canonical" href="([^"]+)"/g, html, "canonical", file);
+    assert(canonical === canonicalUrl(pathname), `dist ${pathname}: canonical ${canonical}`);
+    const ogImages = extractAll(/<meta property="og:image" content="([^"]+)"/g, html);
+    for (const image of ogImages) {
+      assert(image.startsWith(SITE_PREFIX), `dist ${pathname}: og:image outside site ${image}`);
+      assert(existsSync(path.join(distDir, new URL(image).pathname)), `dist ${pathname}: og:image file missing ${image}`);
+    }
+    if (!pathname.startsWith("/es/")) {
+      const hreflangs = extractAll(/<link rel="alternate" hreflang="([^"]+)"/g, html);
+      const locale = localeFromPath(pathname);
+      // Pages whose counterpart is noindex (untranslated data) legitimately list only themselves.
+      const required = locale ? [locale, "x-default"] : ["ru", "en", "x-default"];
+      for (const code of required) assert(hreflangs.includes(code), `dist ${pathname}: missing hreflang ${code}`);
+    }
+    // Indexable content must be in the served HTML, not produced by JS.
+    const body = stripHtml((html.match(/<body[\s\S]*<\/body>/i) || [""])[0].replace(/<script[\s\S]*?<\/script>/gi, ""));
+    assert(/<h1[\s>]/i.test(html), `dist ${pathname}: no <h1> in static HTML`);
+    if (body.length < 80) thinPages.push(pathname);
+  }
+  for (const prefix of ["/index", "/index/dist"]) {
+    for (const url of [`${SITE_URL}/`, ...sitemapUrls.slice(0, 50)]) {
+      const pathname = pathFromUrl(url);
+      const stub = path.join(distDir, prefix, pathname === "/" ? "" : pathname, "index.html");
+      assert(existsSync(stub), `dist: legacy stub missing ${prefix}${pathname}`);
+      const html = await readFile(stub, "utf8");
+      assert(html.includes(`<link rel="canonical" href="${canonicalUrl(pathname)}">`), `dist: stub ${prefix}${pathname} canonical mismatch`);
+      assert(html.includes(`url=${canonicalUrl(pathname)}`), `dist: stub ${prefix}${pathname} refresh mismatch`);
+      assert(!/noindex/i.test(html), `dist: stub ${prefix}${pathname} must not be noindex`);
+    }
+  }
+  if (thinPages.length) console.warn(`WARNING: ${thinPages.length} indexable pages have <80 chars of static text (thin content), e.g. ${thinPages.slice(0, 3).join(", ")}`);
+  const robots = await readFile(path.join(distDir, "robots.txt"), "utf8");
+  assert(/Sitemap:\s*https:\/\/flashkanji\.space\/sitemap\.xml/.test(robots), "dist: robots.txt must point to sitemap.xml");
+  assert(existsSync(path.join(distDir, "CNAME")), "dist: CNAME missing");
+  assert(existsSync(path.join(distDir, "404.html")), "dist: 404.html missing");
+  return true;
+}
+
 async function main() {
   const sitemapUrls = await collectSitemapUrls();
   assert(sitemapUrls.length > 0, "Sitemap contains no URLs");
@@ -194,7 +246,8 @@ async function main() {
   await validateTextbookCounts();
   await validateNoOldPages();
   await validateKanjiSlugSample();
-  console.log(`SEO validation passed for ${sitemapUrls.length} canonical URLs.`);
+  const builtChecked = await validateBuiltDist(sitemapUrls);
+  console.log(`SEO validation passed for ${sitemapUrls.length} canonical URLs${builtChecked ? " (source and dist)" : " (source only; no dist)"}.`);
 }
 
 main().catch((error) => {

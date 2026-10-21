@@ -19,4 +19,7 @@ The workflow `.github/workflows/deploy-pages.yml` builds `index/` with Vite and 
 
 ## Important
 
-Do not deploy the repository root or committed source folders as the site root. The app entry point is `index/index.html`, and the GitHub Actions workflow already handles this by uploading the tested Vite build from `index/dist`.
+- The deployed site is `index/dist`, built from `index/index.html` + `index/public/` on every push. `index/dist` is gitignored; do not commit it.
+- Everything the site needs (robots.txt, CNAME, sitemaps, Yandex verification file, 404.html, APK) lives in `index/public/`. Repository-root copies are not served.
+- Old `/index/...` and `/index/dist/...` URLs are replaced by canonical+meta-refresh stubs generated after the build by `tools/generate-legacy-stubs.mjs`.
+- The workflow fails at "Verify Pages publishing source" while Settings > Pages > Source is not "GitHub Actions".

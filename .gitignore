@@ -22,3 +22,8 @@ tmp_*.png
 playwright-report/
 test-results/
 coverage/
+
+# build output (deployed by GitHub Actions, never committed)
+index/dist/
+index/test-results/
+__pycache__/

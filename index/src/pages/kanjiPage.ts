@@ -65,9 +65,9 @@ export function buildKanjiPageModel(
     description,
     h1: `${item.literal} — ${meaning}`,
     item,
-    lessonHref: item.related.lessonId ? `../../index/index.html#learn` : undefined,
-    writingHref: "../../index/index.html#writing",
-    reviewHref: "../../index/index.html#review"
+    lessonHref: item.related.lessonId ? `/#learn` : undefined,
+    writingHref: "/#writing",
+    reviewHref: "/#review"
   };
 }
 

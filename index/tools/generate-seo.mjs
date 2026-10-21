@@ -693,7 +693,7 @@ function downloadPage(locale, pathname, depth, indexable) {
     pathname,
     indexable,
     depth,
-    alternates: pathname === "/download/" ? [] : alternatesForSuffix("/download/"),
+    alternates: alternatesForSuffix("/download/"),
     xDefaultPath: "/download/",
     body,
     jsonLd: [
