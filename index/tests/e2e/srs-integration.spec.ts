@@ -264,7 +264,8 @@ test("reading cloze advances once and preserves history after repeated Check and
   const exercise = page.locator(`[data-review-exercise-id="${id}"]`);
   await expect(exercise).toBeVisible();
   for (const glyph of ["学", "校"]) await exercise.locator('[data-action="reading-review-tile"]').filter({ hasText: glyph }).click();
-  await exercise.locator('[data-action="reading-review-check"]').click();
+  // The last tile checks the answer immediately (instant feedback), so Check is already disabled.
+  await expect(exercise.locator('[data-action="reading-review-check"]')).toBeDisabled();
   const afterAnswer = await saved(page);
   expect(afterAnswer.readingExercises[id].reviewCount).toBe(existing.reviewCount + 1);
   expect(afterAnswer.readingExercises[id].history[0]).toEqual(existing.history[0]);
