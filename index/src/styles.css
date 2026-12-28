@@ -1658,31 +1658,14 @@ textarea:focus-visible {
   font-weight: 800;
 }
 
-.page {
-  animation: page-in 0.28s ease both;
-}
-
-/* Review controls can be used as soon as they render. Sliding the whole page
-   changes the target's geometry between scrolling to it and the first tap. */
+/* Each state update remounts .page. Never animate the whole page from
+   transparent: answering, dialogue changes and timers would cause flashes.
+   Local mascot, button, modal and progress feedback animations remain. */
+.page,
 .page[data-review-session-size] {
-  animation-name: review-page-in;
-}
-
-@keyframes review-page-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes page-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  animation: none;
+  opacity: 1;
+  transform: none;
 }
 
 .hero-grid {
