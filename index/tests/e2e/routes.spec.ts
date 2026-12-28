@@ -852,8 +852,18 @@ test("review sentence practice keeps scroll while checking tiles", async ({ page
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     const before = await page.evaluate(() => window.scrollY);
     expect(before).toBeGreaterThan(100);
+    const geometry = await button.evaluate((element) => {
+      const root = element.closest(".page")!;
+      const rect = element.getBoundingClientRect();
+      return { height: document.documentElement.scrollHeight, transform: getComputedStyle(root).transform,
+        top: rect.top, bottom: rect.bottom, viewport: innerHeight };
+    });
     await button.click();
-    await expectScrollPreserved(page, before);
+    try { await expectScrollPreserved(page, before); }
+    catch (error) {
+      console.log("Sentence scroll geometry", { before, geometry, after: await page.evaluate(() => ({ y: scrollY, height: document.documentElement.scrollHeight })) });
+      throw error;
+    }
   };
 
   const blanks = await card.locator('.sentence-slot').count();

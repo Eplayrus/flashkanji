@@ -87,6 +87,10 @@ jobs:
         working-directory: index
         run: npm run build
 
+      - name: Validate deployed SEO artifact
+        working-directory: index
+        run: node tools/validate-deploy-seo.mjs
+
       - name: Bundle budget report
         working-directory: index
         run: npm run perf:bundle

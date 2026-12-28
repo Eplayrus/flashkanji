@@ -204,6 +204,25 @@ function bundleSizeReportPlugin(): Plugin {
       const reportDir = path.join(outputDir, "reports");
       await mkdir(reportDir, { recursive: true });
       await writeFile(path.join(reportDir, "bundle-size.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
+      // The public deployment previously lived at /index/dist/. Chrome may
+      // request its old manifest URL while updating an existing installation.
+      // Keep that URL valid, preserve the origin-relative app identity, and
+      // resolve all icon and shortcut paths relative to the new site root.
+      const legacyManifest = JSON.parse(await readFile(path.join(outputDir, "manifest.webmanifest"), "utf8"));
+      const rootRelative = (value: string) => {
+        const url = new URL(value, "https://flashkanji.space/");
+        if (url.origin !== "https://flashkanji.space") throw new Error("unexpected manifest URL: " + value);
+        return url.pathname + url.search + url.hash;
+      };
+      legacyManifest.id = rootRelative(legacyManifest.id);
+      legacyManifest.start_url = rootRelative(legacyManifest.start_url);
+      legacyManifest.scope = rootRelative(legacyManifest.scope);
+      for (const asset of [...(legacyManifest.icons || []), ...(legacyManifest.screenshots || [])]) asset.src = rootRelative(asset.src);
+      for (const shortcut of legacyManifest.shortcuts || []) {
+        shortcut.url = rootRelative(shortcut.url);
+        for (const icon of shortcut.icons || []) icon.src = rootRelative(icon.src);
+      }
+      await writeFile(path.join(outputDir, "index", "dist", "manifest.webmanifest"), JSON.stringify(legacyManifest, null, 2) + "\n", "utf8");
       // public/ is copied verbatim by Vite. Stamp the emitted worker, not its source,
       // so every published build updates data/static caches as well as hashed JS.
       const workerPath = path.join(outputDir, "service-worker.js");

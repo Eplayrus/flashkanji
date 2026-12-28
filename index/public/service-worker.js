@@ -207,6 +207,12 @@ self.addEventListener("fetch", (event) => {
   }
   if (!isCacheableUrl(url)) return;
   const isDocument = request.destination === "document" || request.mode === "navigate";
+  // Legacy PWA launch URLs must reach the root even when the network is offline.
+  if (isDocument && url.origin === self.location.origin &&
+      /^\/index(?:\/dist)?(?:\/index\.html)?\/?$/.test(url.pathname)) {
+    event.respondWith(Response.redirect(new URL("/" + url.search, url.origin).href, 302));
+    return;
+  }
 
   if (/\/(?:build-meta\.json|reports\/bundle-size\.json)$/.test(url.pathname)) {
     event.respondWith(networkFirst(request, [], STATIC_CACHE));

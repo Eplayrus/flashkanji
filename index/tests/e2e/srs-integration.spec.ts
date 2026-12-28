@@ -263,8 +263,15 @@ test("reading cloze advances once and preserves history after repeated Check and
   await page.goto("./#review");
   const exercise = page.locator(`[data-review-exercise-id="${id}"]`);
   await expect(exercise).toBeVisible();
-  for (const glyph of ["学", "校"]) await exercise.locator('[data-action="reading-review-tile"]').filter({ hasText: glyph }).click();
+  // An incomplete explicit Check must not grade or advance the card.
   await exercise.locator('[data-action="reading-review-check"]').click();
+  expect((await saved(page)).readingExercises[id].reviewCount).toBe(existing.reviewCount);
+  for (const glyph of ["学", "校"]) await exercise.locator('[data-action="reading-review-tile"]').filter({ hasText: glyph }).click();
+  // The last tile already submits the cloze. A second physical click targets
+  // a disabled control and would wait forever; exercise the stale event below.
+  await expect(exercise.locator('[data-action="reading-review-check"]')).toBeDisabled();
+  await expect(exercise.locator('[data-action="review-exercise-next"]')).toBeVisible();
+  await expect.poll(async () => (await saved(page)).readingExercises[id].reviewCount).toBe(existing.reviewCount + 1);
   const afterAnswer = await saved(page);
   expect(afterAnswer.readingExercises[id].reviewCount).toBe(existing.reviewCount + 1);
   expect(afterAnswer.readingExercises[id].history[0]).toEqual(existing.history[0]);

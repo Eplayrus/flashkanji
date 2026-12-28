@@ -9,6 +9,26 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test("Home measurement drains previous idle saves but still detects Home-triggered writes", async ({ page }) => {
+  await page.addInitScript(installPerformanceProbe, performanceProgress("fresh"));
+  await page.goto("./#home");
+  await expect(page.locator(".home-shell")).toBeVisible();
+  // Hold a genuine prior-route-style save in the idle queue. The measurement's
+  // idle barrier must run after it, rather than attributing it to the next click.
+  await page.evaluate(() => {
+    const progress = localStorage.getItem("flashKanji.progress.v2")!;
+    requestIdleCallback(() => localStorage.setItem("flashKanji.progress.v2", progress));
+  });
+  const clean = await measureHome(page);
+  expect(clean.calls["storage.setItem:flashKanji.progress.v2"] || 0).toBe(0);
+  await page.evaluate(() => {
+    const progress = localStorage.getItem("flashKanji.progress.v2")!;
+    document.addEventListener("click", () => localStorage.setItem("flashKanji.progress.v2", progress), { once: true, capture: true });
+  });
+  const detected = await measureHome(page);
+  expect(detected.calls["storage.setItem:flashKanji.progress.v2"]).toBe(1);
+});
+
 test("home does not eagerly fetch heavy deferred data or Chart.js", async ({ page }) => {
   const requested: string[] = [];
   page.on("request", (request) => {

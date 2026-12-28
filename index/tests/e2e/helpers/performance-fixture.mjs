@@ -80,6 +80,12 @@ export function installPerformanceProbe(progress) {
 }
 
 export async function measureHome(page) {
+  // The previous route can legitimately mark a card as seen or enroll a lesson.
+  // Its save uses requestIdleCallback (with a 1200 ms fallback deadline); a fixed
+  // 500/900 ms sleep does not isolate it on a busy CI runner. Drain the earlier
+  // idle work BEFORE resetting counters/clicking Home. Home-triggered work stays
+  // inside the measured interval and must still perform zero progress writes.
+  await page.evaluate(() => new Promise((resolve) => requestIdleCallback(resolve)));
   return page.evaluate(() => new Promise((resolve) => {
     const probe = window.__performanceProbe;
     probe.calls = {}; probe.functions = {}; probe.requests = []; probe.tasks = []; probe.frames = 0; probe.renders = 0;

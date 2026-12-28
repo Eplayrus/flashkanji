@@ -1662,6 +1662,17 @@ textarea:focus-visible {
   animation: page-in 0.28s ease both;
 }
 
+/* Review controls can be used as soon as they render. Sliding the whole page
+   changes the target's geometry between scrolling to it and the first tap. */
+.page[data-review-session-size] {
+  animation-name: review-page-in;
+}
+
+@keyframes review-page-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @keyframes page-in {
   from {
     opacity: 0;
