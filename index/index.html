@@ -78,8 +78,32 @@
       if (host === "localhost" || host === "127.0.0.1" || host === "::1" || m.location.protocol === "file:") return;
       var loaded = false;
       var scheduled = false;
-      m[i] = m[i] || function () { (m[i].a = m[i].a || []).push(arguments); };
-      m[i].l = 1 * new Date();
+      var consentKey = "fk_analytics_consent_v1";
+      function choice() { try { return m.localStorage.getItem(consentKey); } catch (error) { return null; } }
+      function enableQueue() {
+        if (typeof m[i] !== "function") {
+          m[i] = function () { (m[i].a = m[i].a || []).push(arguments); };
+          m[i].l = 1 * new Date();
+        }
+      }
+      function applyChoice() {
+        e.querySelectorAll("[data-fk-analytics-choice]").forEach(function(b) {
+          b.setAttribute("aria-pressed", String(b.getAttribute("data-fk-analytics-choice") === choice()));
+        });
+        if (choice() === "yes") { enableQueue(); scheduleMetrika(0); }
+        else if (loaded) m.location.reload();
+        else { scheduled = false; if (m[i] && m[i].a) m[i].a.length = 0; delete m[i]; }
+      }
+      e.addEventListener("click", function(event) {
+        var b = event.target.closest && event.target.closest("[data-fk-analytics-choice]");
+        if (!b) return;
+        var value = b.getAttribute("data-fk-analytics-choice");
+        if (value !== "yes" && value !== "no") return;
+        try { m.localStorage.setItem(consentKey, value); } catch (error) { return; }
+        applyChoice();
+      });
+      m.addEventListener("storage", function(event) { if (event.key === consentKey) applyChoice(); });
+      if (choice() === "yes") enableQueue();
       function metrikaSegment(value) {
         var raw = String(value || "").trim();
         if (!raw || raw.length > 96 || /[/?#\\]/.test(raw)) return "";
@@ -120,7 +144,8 @@
         return "/app/not-found";
       }
       function loadMetrika() {
-        if (loaded) return;
+        if (loaded || choice() !== "yes") return;
+        enableQueue();
         loaded = true;
         for (var j = 0; j < e.scripts.length; j++) {
           if (e.scripts[j].src === r) return;
@@ -130,10 +155,10 @@
         k.async = true;
         k.src = r;
         a.parentNode.insertBefore(k, a);
-        m[i](109492033, "init", { ssr: true, webvisor: true, clickmap: true, ecommerce: "dataLayer", referrer: e.referrer, url: m.__FLASH_KANJI_METRIKA_INITIAL_PATH || metrikaFallbackPath(), accurateTrackBounce: true, trackLinks: true });
+        m[i](109492033, "init", { ssr: true, webvisor: false, clickmap: false, referrer: "", url: m.__FLASH_KANJI_METRIKA_INITIAL_PATH || metrikaFallbackPath(), accurateTrackBounce: true, trackLinks: false });
       }
       function scheduleMetrika(delay) {
-        if (scheduled) return;
+        if (scheduled || choice() !== "yes") return;
         scheduled = true;
         var run = function () {
           m.setTimeout(function () {
@@ -157,7 +182,6 @@
   <script type="module" src="./src/main.ts" fetchpriority="high"></script>
 </head>
 <body>
-  <noscript><div><img src="https://mc.yandex.ru/watch/109492033" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
   <div class="app-shell" data-booting="true">
     <div class="scene-bg" aria-hidden="true"></div>
     <div class="scene-effects" aria-hidden="true">
@@ -293,6 +317,7 @@
           <li><a href="en/">English version of Flash Kanji</a></li>
           <li><a href="ru/textbooks/">Учебники JLPT N5–N1</a></li>
           <li><a href="ru/kanji/">Вики кандзи</a></li>
+          <li><a href="/privacy/">Privacy policy</a></li>
           <li><a href="download/">Скачать Flash Kanji для Android</a></li>
         </ul>
       </section>
