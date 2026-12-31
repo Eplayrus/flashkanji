@@ -41,7 +41,7 @@ describe("kanji TTS helpers", () => {
     const synth = {
       cancel,
       speak,
-      getVoices: () => [{ lang: "ja-JP", name: "Japanese" } as SpeechSynthesisVoice]
+      getVoices: () => [{ lang: "ja-JP", name: "Japanese", localService: true } as SpeechSynthesisVoice]
     } as unknown as SpeechSynthesis;
     class Utterance {
       text: string;
@@ -69,7 +69,7 @@ describe("kanji TTS helpers", () => {
       speak: vi.fn(() => {
         throw new Error("blocked");
       }),
-      getVoices: () => [{ lang: "ja-JP", name: "Japanese" } as SpeechSynthesisVoice]
+      getVoices: () => [{ lang: "ja-JP", name: "Japanese", localService: true } as SpeechSynthesisVoice]
     } as unknown as SpeechSynthesis;
     class Utterance {
       text: string;
@@ -89,11 +89,28 @@ describe("kanji TTS helpers", () => {
   it("does not use a wrong-language voice when Japanese is missing", () => {
     const onError = vi.fn();
     const speak = vi.fn();
-    const synth = { cancel: vi.fn(), speak, getVoices: () => [{lang:"en-US"}] } as unknown as SpeechSynthesis;
+    const synth = { cancel: vi.fn(), speak, getVoices: () => [{lang:"en-US",localService:true}] } as unknown as SpeechSynthesis;
     class Utterance { constructor(public text: string) {} }
     expect(speakJapaneseReading("ほん", { synth, Utterance: Utterance as unknown as typeof SpeechSynthesisUtterance, onError })).toBe(false);
     expect(speak).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledOnce();
+  });
+
+  it("rejects remote-only Japanese speech and prefers a genuinely local voice", () => {
+    const speak = vi.fn(), onError = vi.fn();
+    const remote = { lang: "ja-JP", localService: false, name: "Cloud" };
+    const local = { lang: "ja", localService: true, name: "Device" };
+    let voices = [remote];
+    const synth = { cancel: vi.fn(), speak, getVoices: () => voices } as unknown as SpeechSynthesis;
+    class Utterance { constructor(public text: string) {} }
+    const Ctor = Utterance as unknown as typeof SpeechSynthesisUtterance;
+    expect(speakJapaneseReading("nihon", { synth, Utterance: Ctor, onError })).toBe(false);
+    expect(speak).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledOnce();
+    voices = [remote, local];
+    expect(speakJapaneseReading("nihon", { synth, Utterance: Ctor })).toBe(true);
+    expect(speak.mock.calls[0][0]).toMatchObject({ voice: local });
+    speak.mock.calls[0][0].onend();
   });
 
   it("falls back on silent browser failure and ignores stale watchdogs", () => {
@@ -101,7 +118,7 @@ describe("kanji TTS helpers", () => {
     try {
       const speak = vi.fn();
       const cancel = vi.fn();
-      const synth = { cancel, speak, getVoices: () => [{lang:"ja-JP"}] } as unknown as SpeechSynthesis;
+      const synth = { cancel, speak, getVoices: () => [{lang:"ja-JP",localService:true}] } as unknown as SpeechSynthesis;
       class Utterance { constructor(public text: string) {} }
       const Ctor = Utterance as unknown as typeof SpeechSynthesisUtterance;
       const stale = vi.fn(), current = vi.fn();

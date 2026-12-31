@@ -147,7 +147,7 @@ function readingsForKind(kind: "onyomi" | "kunyomi", label: string, value: unkno
 }
 
 function japaneseVoice(synth: SpeechSynthesis): SpeechSynthesisVoice | null {
-  const voices = typeof synth.getVoices === "function" ? synth.getVoices() : [];
+  const voices = typeof synth.getVoices === "function" ? synth.getVoices().filter(voice => voice.localService === true) : [];
   return voices.find((voice) => /^ja[-_]?JP$/iu.test(voice.lang))
     || voices.find((voice) => /^ja/iu.test(voice.lang))
     || null;

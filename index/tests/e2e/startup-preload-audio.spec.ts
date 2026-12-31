@@ -23,7 +23,8 @@ test("startup data preloads are limited to the shell's required files", async ({
   const settings = page.locator("#headerSettings");
   if (!(await settings.evaluate(el => (el as HTMLDetailsElement).open))) await settings.locator("summary").click();
   await page.locator('[data-action="sound"]:visible').first().click();
-  const requested = page.waitForRequest(request => new URL(request.url()).pathname.endsWith("/audio/ux_sounds/answer_correct.mp3"));
+  const extension = await page.evaluate(() => new Audio().canPlayType('audio/ogg; codecs="opus"') ? "ogg" : "mp3");
+  const requested = page.waitForRequest(request => new URL(request.url()).pathname.endsWith(`/audio/ux_sounds/answer_correct.${extension}`));
   await page.evaluate(() => { window.FlashKanjiSound?.playSound("answer_correct"); });
   await requested;
 });

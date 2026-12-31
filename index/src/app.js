@@ -4,6 +4,7 @@ import { readStoredProgress, writeStoredProgress, migrateCardMap } from "./servi
 import { createResourceCache } from "./services/resource-cache";
 import { hasEnoughSentenceTiles } from "./services/sentence-eligibility";
 import { buildKanjiSpeechItems, pickKanjiSpeechItem, speakJapaneseReading } from "./services/kanjiTts";
+import { knownLocalAudioPath, matchingLocalReadingPath, playPreparedMedia, stopPreparedMedia } from "./audio/preparedAudio";
 import {
     ensureKanaCourseProgress,
     isKanaCourseSlug,
@@ -367,6 +368,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     let kanjiAudioRequestId = 0;
     let kanjiAudioOwner = "idle";
     let lastAutoAudioKey = "";
+    let audioInteractionReceived = false;
     let kanjiSpeechCursors = new Map();
     let lastUxSoundAt = 0;
     let toastTimer = 0;
@@ -904,7 +906,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             soundManagerScriptPromise ||= import("./audio/soundManager")
                 .then(() => {
                 syncUxSoundSettings();
-                preloadUxSounds();
             })
                 .catch((error) => console.warn("UX sound module failed to load.", error));
             cyberHudScriptPromise ||= import("./effects/cyberHudEffect.js")
@@ -13338,6 +13339,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot });
     }
     function playKanaTts(text) {
+        if (!audioInteractionReceived) return;
         const value = String(text || "").trim();
         if (!value)
             return;
@@ -25819,7 +25821,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (!card)
             return "";
         const explicit = card.audioSrc || card.audio || "";
-        return normalizeAudioPath(explicit) || expectedKanjiAudioPath(card);
+        return knownLocalAudioPath(explicit) || knownLocalAudioPath(expectedKanjiAudioPath(card));
     }
     function expectedKanjiAudioPath(card) {
         if (!card?.id || !card?.jlpt || !card?.lessonId)
@@ -25879,6 +25881,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return splitReadingText(value)[0] || String(value || "").trim();
     }
     function autoPlayActiveKanjiAudio() {
+        if (!audioInteractionReceived || !isUxSoundEnabled()) return;
         if (state.route !== "learn" && state.route !== "review")
             return;
         const waitForUx = 560 - (Date.now() - lastUxSoundAt);
@@ -25920,18 +25923,18 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function stopPreparedKanjiAudio() {
         if (activeKanjiAudio) {
-            activeKanjiAudio.pause();
-            activeKanjiAudio.currentTime = 0;
+            const previous = activeKanjiAudio;
             activeKanjiAudio = null;
+            stopPreparedMedia(previous);
         }
     }
     function playKanjiAudio(card, options = {}) {
         const requestId = nextKanjiAudioRequest();
         let fallbackPromise = null;
-        const fallback = () => {
+        const fallback = (fallbackOptions = {}) => {
             if (!isCurrentKanjiAudioRequest(requestId))
                 return Promise.resolve(false);
-            fallbackPromise ||= playPreparedKanjiAudio(card, { ...options, requestId });
+            fallbackPromise ||= playPreparedKanjiAudio(card, { ...options, ...fallbackOptions, requestId });
             return fallbackPromise;
         };
         const ttsStarted = speakKanjiTts(card, {
@@ -25944,46 +25947,30 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function playPreparedKanjiAudio(card, options = {}) {
         const requestId = options.requestId || nextKanjiAudioRequest();
-        if (!isCurrentKanjiAudioRequest(requestId))
-            return Promise.resolve(false);
-        const audio = getKanjiAudioPath(card);
-        if (!audio)
-            return Promise.resolve(false);
+        if (!audioInteractionReceived || !isCurrentKanjiAudioRequest(requestId)) return Promise.resolve(false);
+        const audio = knownLocalAudioPath(options.recordingPath) || getKanjiAudioPath(card);
+        if (!audio) return Promise.resolve(false);
         cancelKanjiSpeech();
         stopPreparedKanjiAudio();
-        if (!isCurrentKanjiAudioRequest(requestId))
-            return Promise.resolve(false);
+        if (!isCurrentKanjiAudioRequest(requestId)) return Promise.resolve(false);
         kanjiAudioOwner = "audio";
-        const audioElement = new Audio(audio);
-        activeKanjiAudio = audioElement;
-        audioElement.preload = "auto";
-        audioElement.onended = () => {
-            if (activeKanjiAudio === audioElement) {
+        return playPreparedMedia(audio, {
+            isCurrent: () => isCurrentKanjiAudioRequest(requestId),
+            onElement: element => { activeKanjiAudio = element; },
+            onEnd: element => {
+                if (activeKanjiAudio !== element) return;
                 activeKanjiAudio = null;
-                if (isCurrentKanjiAudioRequest(requestId))
-                    kanjiAudioOwner = "idle";
-            }
-        };
-        audioElement.onerror = () => {
-            if (!isCurrentKanjiAudioRequest(requestId))
-                return;
-            if (!options.silent)
-                console.warn("Kanji audio file could not be loaded.", { id: card?.id, audio });
-        };
-        return audioElement.play()
-            .then(() => isCurrentKanjiAudioRequest(requestId) && activeKanjiAudio === audioElement)
-            .catch((error) => {
-            if (!isCurrentKanjiAudioRequest(requestId))
-                return false;
-            if (activeKanjiAudio === audioElement) {
-                activeKanjiAudio = null;
+                if (isCurrentKanjiAudioRequest(requestId)) kanjiAudioOwner = "idle";
+            },
+            onFailure: (error, element) => {
+                if (!isCurrentKanjiAudioRequest(requestId)) return;
+                if (activeKanjiAudio === element) activeKanjiAudio = null;
                 kanjiAudioOwner = "idle";
+                if (!options.silent) {
+                    console.warn("Kanji audio playback was blocked or failed.", { id: card?.id, audio, error });
+                    toast(lang() === "ru" ? "Озвучка недоступна для этой карточки." : "Audio unavailable for this card.");
+                }
             }
-            if (!options.silent) {
-                console.warn("Kanji audio playback was blocked or failed.", { id: card?.id, audio, error });
-                toast(lang() === "ru" ? "Озвучка недоступна для этой карточки." : "Audio unavailable for this card.");
-            }
-            return false;
         });
     }
     function speakKanjiAudio(card, options = {}) {
@@ -25991,15 +25978,16 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return speakKanjiTts(card, { kind: "cycle", silent: true, ...options, requestId });
     }
     function speakKanjiTts(card, options = {}) {
+        if (!audioInteractionReceived) return false;
         const requestId = options.requestId || nextKanjiAudioRequest();
         stopPreparedKanjiAudio();
         kanjiAudioOwner = "tts-pending";
         let fallbackPromise = null;
         const fallback = typeof options.fallback === "function"
-            ? () => {
+            ? (fallbackOptions = {}) => {
                 if (!isCurrentKanjiAudioRequest(requestId))
                     return Promise.resolve(false);
-                fallbackPromise ||= options.fallback({ ...options, requestId });
+                fallbackPromise ||= options.fallback({ ...options, ...fallbackOptions, requestId });
                 return fallbackPromise;
             }
             : null;
@@ -26020,15 +26008,19 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const fallbackOrUnavailable = () => {
             if (fallbackAttempted || !isCurrentKanjiAudioRequest(requestId)) return;
             fallbackAttempted = true;
-            const recording = getKanjiAudioPath(card);
-            // Existing recordings contain only the romanized primary reading. Never
-            // substitute that reading for a different on/kun reading chosen by the user.
-            const recordedReadingMatches = recording && normalizeReadingRomaji(romanizeReadingKana(text)) === normalizeReadingRomaji(audioSlug(card?.romaji));
+            const requestedRomaji = romanizeReadingKana(text);
+            const exactRecording = matchingLocalReadingPath(card, requestedRomaji);
+            const primaryRecording = getKanjiAudioPath(card);
+            // Match the exact requested reading and card first. The generic cycle
+            // retains its labelled primary-recording fallback; explicit on/kun/text
+            // choices must never silently get a different recorded pronunciation.
             const unspecifiedReading = !directText && kind === "cycle";
-            if (fallback && recording && (recordedReadingMatches || unspecifiedReading)) {
-                void fallback().then(played => {
+            const recording = exactRecording || (unspecifiedReading ? primaryRecording : "");
+            if (fallback && recording) {
+                const recordedLabel = audioSlug(exactRecording ? requestedRomaji : card?.romaji);
+                void fallback({ recordingPath: recording }).then(played => {
                     if (played && !options.silent && isCurrentKanjiAudioRequest(requestId))
-                        toast(`${lang() === "ru" ? "Запись" : "Recording"}: ${audioSlug(card?.romaji)}`);
+                        toast(`${lang() === "ru" ? "Запись" : "Recording"}: ${recordedLabel}`);
                 });
             } else if (!options.silent && !unavailableReported && isCurrentKanjiAudioRequest(requestId)) {
                 unavailableReported = true;
@@ -27281,14 +27273,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function soundManager() {
         return window.FlashKanjiSound || null;
     }
-    function preloadUxSounds() {
-        try {
-            soundManager()?.preloadSounds?.();
-        }
-        catch (error) {
-            console.warn("UX sounds preload failed.", error);
-        }
-    }
     function syncUxSoundSettings() {
         const manager = soundManager();
         if (!manager || !state.progress?.settings)
@@ -27399,13 +27383,16 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         saveProgress();
     }
     function playUxSound(name) {
-        if (!isUxSoundEnabled())
+        if (!audioInteractionReceived || !isUxSoundEnabled())
             return false;
         const run = () => {
+            if (!audioInteractionReceived || !isUxSoundEnabled()) return;
             try {
-                const played = Boolean(soundManager()?.playSound?.(name));
-                if (played) {
-                    lastUxSoundAt = Date.now();
+                const manager = soundManager();
+                if (manager) {
+                    if (manager.playSound?.(name)) lastUxSoundAt = Date.now();
+                    // The manager owns cooldown, mute and terminal media-error
+                    // fallback. Don't bypass them with an extra generated tone.
                     return;
                 }
                 playGeneratedUxTone(String(name));
@@ -27665,6 +27652,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         };
     }
     function ensureAudioContext() {
+        if (!audioInteractionReceived || !isUxSoundEnabled()) return null;
         try {
             audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
             if (audioContext.state === "suspended")
@@ -27691,6 +27679,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return { type: "sine", frequencies: [360], duration: 0.16, peak: 0.08, interval: 0 };
     }
     function playGeneratedUxTone(name) {
+        if (!audioInteractionReceived || !isUxSoundEnabled()) return false;
         const ctx = ensureAudioContext();
         if (!ctx)
             return false;
@@ -27720,17 +27709,18 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     window.FlashKanjiUxToneFallback = playGeneratedUxTone;
     function installAudioUnlockListeners() {
-        const unlock = () => {
+        const events = ["pointerdown", "touchstart", "keydown", "mousedown", "click"];
+        const unlock = (event) => {
+            if (!event.isTrusted) return;
+            audioInteractionReceived = true;
+            events.forEach(eventName => document.removeEventListener(eventName, unlock, true));
             const ctx = ensureAudioContext();
-            if (ctx?.state === "suspended")
-                void ctx.resume().catch(() => null);
+            if (ctx?.state === "suspended") void ctx.resume().catch(() => null);
         };
-        ["pointerdown", "touchstart", "keydown", "mousedown"].forEach((eventName) => {
-            document.addEventListener(eventName, unlock, { once: true, passive: true, capture: true });
-        });
+        events.forEach(eventName => document.addEventListener(eventName, unlock, { passive: true, capture: true }));
     }
     function playTone(kind) {
-        if (!state.progress.settings.sound)
+        if (!audioInteractionReceived || !state.progress.settings.sound)
             return;
         if (soundManager()) {
             playUxSound(kind === "again" ? "answer_wrong" : "answer_correct");

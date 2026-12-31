@@ -1,3 +1,5 @@
+import { playPreparedMedia, stopPreparedMedia } from "./preparedAudio";
+
 export type UxSoundName =
   | "achievement_unlock"
   | "answer_correct"
@@ -56,7 +58,7 @@ const SOUND_FILES: Record<string, string> = {
 };
 
 const FALLBACKS: Record<string, string> = {
-  lesson_complete: "level_up",
+  lesson_complete: "achievement_unlock",
   achievement_unlock: "level_up",
   item_unlock: "button_click",
   moon_fragment_gain: "notification_reward",
@@ -67,6 +69,8 @@ const FALLBACKS: Record<string, string> = {
 };
 
 const sounds = new Map<string, HTMLAudioElement>();
+const playbackTokens = new Map<string, number>();
+let nextPlaybackToken = 0;
 const missing = new Set<string>();
 const lastPlayed = new Map<string, number>();
 let settings: SoundSettings = loadSettings();
@@ -103,22 +107,6 @@ function resolveSoundName(name: string): string {
   return SOUND_FILES[name] ? name : FALLBACKS[name] || name;
 }
 
-function getAudio(name: string): HTMLAudioElement | null {
-  const resolved = resolveSoundName(name);
-  const file = SOUND_FILES[resolved];
-  if (!file) {
-    warnMissing(name);
-    return null;
-  }
-  if (!sounds.has(resolved)) {
-    const audio = new Audio(`${BASE_PATH}${file}`);
-    audio.preload = "auto";
-    audio.addEventListener("error", () => warnMissing(resolved), { once: true });
-    sounds.set(resolved, audio);
-  }
-  return sounds.get(resolved) || null;
-}
-
 function warnMissing(name: string): void {
   if (missing.has(name)) return;
   missing.add(name);
@@ -126,45 +114,43 @@ function warnMissing(name: string): void {
 }
 
 export function preloadSounds(): void {
-  // Only warm the common click; all other effects load on first use.
-  if (!settings.enabled || settings.volume <= 0) return;
-  ["button_click"].forEach((name) => {
-    const audio = getAudio(name);
-    try {
-      audio?.load();
-    } catch (error) {
-      console.warn(`Cannot preload UX sound: ${name}`, error);
-    }
-  });
+  // Compatibility API: audio assets are loaded only on actual interaction.
 }
 
 export function playSound(name: UxSoundName | string): boolean {
-  if (!settings.enabled || settings.volume <= 0) return false;
+  if (!settings.enabled || settings.volume <= 0 || navigator.userActivation?.hasBeenActive === false) return false;
   const resolved = resolveSoundName(String(name));
+  const file = SOUND_FILES[resolved];
+  if (!file) { warnMissing(resolved); return false; }
   const now = performance.now();
-  if (now - (lastPlayed.get(resolved) || 0) < COOLDOWN_MS) return false;
-
-  const source = getAudio(resolved);
-  if (!source) return false;
-
+  if (now - (lastPlayed.get(resolved) ?? -Infinity) < COOLDOWN_MS) return false;
   lastPlayed.set(resolved, now);
-  try {
-    source.pause();
-    source.currentTime = 0;
-    source.volume = settings.volume;
-    source.play().catch((error) => {
-      if (error?.name !== "NotAllowedError") console.warn(`Cannot play UX sound: ${resolved}`, error);
+  const token = ++nextPlaybackToken;
+  playbackTokens.set(resolved, token);
+  stopPreparedMedia(sounds.get(resolved));
+  sounds.delete(resolved);
+  const isCurrent = () => settings.enabled && settings.volume > 0 && playbackTokens.get(resolved) === token;
+  void playPreparedMedia(`${BASE_PATH}${file}`, {
+    isCurrent, volume: settings.volume,
+    onElement: audio => sounds.set(resolved, audio),
+    onEnd: audio => { if (sounds.get(resolved) === audio) sounds.delete(resolved); },
+    onFailure: (error, audio) => {
+      if (!isCurrent()) return;
+      if (sounds.get(resolved) === audio) sounds.delete(resolved);
+      if ((error as Error | null)?.name !== "NotAllowedError") console.warn(`Cannot play UX sound: ${resolved}`, error);
       (window as Window & { FlashKanjiUxToneFallback?: (name: string) => boolean }).FlashKanjiUxToneFallback?.(resolved);
-    });
-    return true;
-  } catch (error) {
-    console.warn(`Cannot play UX sound: ${resolved}`, error);
-    return false;
-  }
+    }
+  });
+  return true;
 }
 
 export function setSoundEnabled(value: boolean): void {
   settings.enabled = Boolean(value);
+  if (!settings.enabled) {
+    sounds.forEach(stopPreparedMedia);
+    sounds.clear();
+    playbackTokens.clear();
+  }
   saveSettings();
 }
 
@@ -174,6 +160,11 @@ export function isSoundEnabled(): boolean {
 
 export function setSoundVolume(value: number): void {
   settings.volume = clampVolume(value);
+  if (settings.volume <= 0) {
+    sounds.forEach(stopPreparedMedia);
+    sounds.clear();
+    playbackTokens.clear();
+  } else sounds.forEach(audio => { audio.volume = settings.volume; });
   saveSettings();
 }
 
