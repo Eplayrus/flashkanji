@@ -398,6 +398,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     let reviewDueDeadline = Infinity;
     let reviewDueRefreshQueued = false;
     const jsonResources = createResourceCache();
+    const textResources = createResourceCache();
     const courseResources = createResourceCache();
     let readingExercisesCache = null;
     let sentenceExercisesCache = null;
@@ -1725,6 +1726,14 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         };
     }
     async function fetchText(url, fallback = "") {
+        try {
+            return await textResources.get(url, () => fetchTextRequired(url));
+        } catch (error) {
+            console.warn(`Falling back to empty text for ${url}.`, error);
+            return typeof fallback === "function" ? fallback(error) : fallback;
+        }
+    }
+    async function fetchTextRequired(url) {
         const candidates = buildJsonUrlCandidates(url);
         let lastError = null;
         for (const candidate of candidates) {
@@ -1737,7 +1746,12 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                         lastError = new Error(`Cannot load ${candidate}`);
                         continue;
                     }
-                    return await response.text();
+                    const text = await response.text();
+                    if (!text.trim()) {
+                        lastError = new Error(`Empty text from ${candidate}`);
+                        continue;
+                    }
+                    return text;
                 }
                 finally {
                     if (timeout)
@@ -1748,8 +1762,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 lastError = error;
             }
         }
-        console.warn(`Falling back to empty text for ${url}.`, lastError);
-        return typeof fallback === "function" ? fallback(lastError) : fallback;
+        throw lastError || new Error(`Cannot load ${url}`);
     }
     function parseJlptReadingMarkdown(source) {
         const grouped = Object.fromEntries(LEVEL_ORDER.map((level) => [level, []]));

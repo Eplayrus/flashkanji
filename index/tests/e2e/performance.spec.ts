@@ -1,4 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
 import { performanceProgress, installPerformanceProbe, measureHome } from "./helpers/performance-fixture.mjs";
 
 test.use({ serviceWorkers: "block" });
@@ -108,33 +110,94 @@ test("unrelated deferred JSON cannot block Dictionary -> Home", async ({ page })
   } finally { release(); }
 });
 
+// The dictionary is initially useful with a small startup lesson subset, while
+// its full catalog arrives in scheduled batches. The shell's aria-busy=false
+// is not evidence that these batches have finished. Read the actual manifest
+// rather than assuming a wall-clock duration or a hard-coded content count.
+function fullDictionaryCardCount() {
+  const read = (file: string) => JSON.parse(fs.readFileSync(path.resolve("public", file), "utf8"));
+  // Core lessons don't include all the catalog-only kanji. The product enriches
+  // existing cards by level/glyph (or catalog alias ID at N4–N1), then appends
+  // only missing glyphs. Derive the number from both authoritative inputs.
+  const cards: { id: string | number; kanji: string; jlpt: string }[] = read("data/lessons.json").lessons
+    .flatMap((lesson: { file: string }) => read(lesson.file).items);
+  for (const level of ["N5", "N4", "N3", "N2", "N1"]) {
+    const details: { id: string; courseCardId: string; kanji: string; jlpt: string }[] = read(`data/jlpt/${level.toLowerCase()}/kanji.json`).items;
+    for (const detail of details) {
+      const existing = cards.filter(card => card.kanji === detail.kanji &&
+        (String(card.jlpt || detail.jlpt).toUpperCase() === level ||
+          level !== "N5" && [detail.id, detail.courseCardId].includes(String(card.id))));
+      if (existing.length) existing.forEach(card => { card.jlpt = level; });
+      else cards.push({ id: detail.courseCardId || detail.id, kanji: detail.kanji, jlpt: level });
+    }
+  }
+  return cards.length;
+}
+async function waitForFullDictionary(page: Page) {
+  const count = fullDictionaryCardCount();
+  await expect(page.locator("#app .section-head p").first()).toHaveText(new RegExp(`${count}/${count}$`), { timeout: 45_000 });
+}
+async function waitForWarmRoute(page: Page, route: string) {
+  if (route === "dictionary") await waitForFullDictionary(page);
+  else if (route === "review") await expect(page.locator("#app [data-review-total-due]")).toBeVisible({ timeout: 45_000 });
+  else await expect(page.locator('#app .textbook-grid a[href="#textbooks/N5"]')).toBeVisible({ timeout: 45_000 });
+}
+
+test("slow overlapping dictionary and textbook loaders share one reading source", async ({ page }) => {
+  await page.addInitScript(installPerformanceProbe, performanceProgress("medium"));
+  const markdown = /\/data\/jlpt\/reading-texts_N5_N1\.md(?:\?|$)/;
+  const requests: string[] = [];
+  page.on("request", request => { if (markdown.test(request.url())) requests.push(request.url()); });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(markdown, async route => { await gate; await route.continue().catch(() => {}); });
+  try {
+    await page.goto("./#dictionary");
+    await expect.poll(() => requests.length).toBe(1);
+    // Force an overlapping second consumer, not merely a warm cached request.
+    await page.evaluate(() => { location.hash = "textbooks/N5"; });
+    await expect(page.locator("#app .n5-course-page[aria-busy='true']")).toBeVisible();
+    release();
+    await expect(page.locator("#app .n5-course-page .n5-lesson-grid")).toBeVisible({ timeout: 45_000 });
+    await page.evaluate(() => { location.hash = "dictionary"; });
+    await waitForFullDictionary(page);
+    expect(requests, "one shared page fetch across independent consumers").toHaveLength(1);
+  } finally { release(); }
+});
+
 test.describe("PWA performance (real Service Worker)", () => {
   test.use({ serviceWorkers: "allow" });
   test("activation and warm SPA navigation do not refresh the databases or reset storage", async ({ page, context }) => {
     await page.addInitScript(installPerformanceProbe, performanceProgress("medium"));
-    const requests: string[] = [];
-    context.on("request", (request) => requests.push(request.url()));
+    const requests: { url: string; owner: "worker" | "page" }[] = [];
+    context.on("request", request => requests.push({ url: request.url(), owner: request.serviceWorker() ? "worker" : "page" }));
     await page.goto("./#dictionary");
     await expect(page.locator("#app")).toHaveAttribute("aria-busy", "false");
     await page.evaluate(async () => { await navigator.serviceWorker.ready; });
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-    await page.waitForTimeout(4500);
-    // Warm Home's images too: the runtime cache is legitimately created lazily
-    // on the first asset, not during Service Worker activation.
+    await waitForFullDictionary(page);
+    // Warm each route exactly once, waiting for its real content. Initial
+    // requests from a route-specific loader are not repeat navigation traffic.
+    for (const route of ["textbooks", "review", "dictionary"]) {
+      await page.evaluate(hash => { location.hash = hash; }, route);
+      await waitForWarmRoute(page, route);
+    }
+    // Warm Home's images and drain previous-route progress writes. Its runtime
+    // cache is created lazily on the first asset, not at SW activation.
     await measureHome(page);
     const cacheNames = await page.evaluate(() => caches.keys());
     expect(cacheNames.some((name) => name.startsWith("flash-kanji-"))).toBe(true);
     requests.length = 0;
     for (const route of ["textbooks", "review", "dictionary"]) {
       await page.evaluate((hash) => { location.hash = hash; }, route);
-      await page.waitForTimeout(500);
+      await waitForWarmRoute(page, route);
       const result = await measureHome(page);
       expect(result.timedOut).not.toBe(true);
       expect(result.interactiveMs).toBeLessThan(1200);
       expect(result.calls["storage.setItem:flashKanji.progress.v2"] || 0).toBe(0);
       expect(result.calls["storage.getItem:flashKanji.progress.v2"] || 0).toBe(0);
     }
-    expect(requests.filter((url) => /\/data\/|service-worker\.js/.test(url))).toEqual([]);
+    expect(requests.filter(({ url }) => /\/data\/|service-worker\.js/.test(url))).toEqual([]);
     expect(await page.evaluate(() => caches.keys())).toEqual(cacheNames);
     await page.reload();
     await expect(page.locator(".home-shell")).toBeVisible();

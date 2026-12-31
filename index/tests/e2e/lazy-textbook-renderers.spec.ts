@@ -58,7 +58,26 @@ test('delayed renderer import cannot override Home or a newly selected level',as
 });
 
 test('failed renderer import shows explicit recovery and preserves saved progress',async ({page})=>{
-  await page.addInitScript(setup);
+  await page.addInitScript(()=>{
+    localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
+    localStorage.setItem("flashKanji.hasVisited", "true");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    if (!localStorage.getItem("flashKanji.progress.v2")) {
+      const at = "2026-01-01T00:00:00.000Z";
+      localStorage.setItem("flashKanji.progress.v2", JSON.stringify({
+        settings:{language:"en",languageManuallySelected:true},xp:321,moonFragments:3,totalMoonFragmentsEarned:15,
+        // Existing real N5 review; its already-earned achievements are claimed.
+        cards:{"1":{state:"Review",dueAt:at,lastReviewedAt:at,reviewCount:1,correct:1,wrong:0,intervalDays:1,srsStep:1,easeFactor:2.5,lapses:0,successRate:100,history:[{at,rating:"Good"}]}},
+        achievements:{
+          first_kanji:{unlockedAt:at,rewardXp:25,rewardFragments:5},
+          first_memory:{unlockedAt:at,rewardXp:25,rewardFragments:5},
+          first_fragment:{unlockedAt:at,rewardXp:30,rewardFragments:5}
+        }
+      }));
+    }
+  });
+  const snapshot = () => page.evaluate(()=>JSON.parse(localStorage.getItem('flashKanji.progress.v2')||'{}'));
+  const rewardTransactions = (progress: any) => (progress.transactions || []).filter((entry: any)=>entry.reason === 'achievement:n4_next_step');
   let rejected=false;
   await page.route(/\/assets\/n4-[A-Za-z0-9_-]+\.js(?:\?|$)/i,async route=>{
     if(!rejected){rejected=true;await route.abort('failed');}else await route.continue();
@@ -67,11 +86,42 @@ test('failed renderer import shows explicit recovery and preserves saved progres
   const failure=page.locator('[data-renderer-error="N4"]');
   await expect(failure).toBeVisible({timeout:45000});
   await expect(failure.getByRole('button',{name:'Retry'})).toBeVisible();
-  const prior = await page.evaluate(()=>JSON.parse(localStorage.getItem('flashKanji.progress.v2')||'{}').xp);
+  await expect.poll(async()=> (await snapshot()).n4Course?.opened).toBe(false);
+  const prior = await snapshot();
+  expect(prior.xp).toBe(321);
+  expect(prior.moonFragments).toBe(3);
+  expect(prior.achievements.n4_next_step).toBeUndefined();
+  expect(rewardTransactions(prior)).toHaveLength(0);
+  expect(prior.cards["1"].reviewCount).toBe(1);
+  expect(prior.cards["1"].history).toHaveLength(1);
   await failure.getByRole('button',{name:'Retry'}).click();
   const content = page.locator('#app .n4-course-page .n5-lesson-grid');
   await expect.poll(async()=>await content.isVisible()||await failure.isVisible(),{timeout:15000}).toBe(true);
   if(await failure.isVisible()) await failure.getByRole('button',{name:'Reload page'}).click();
   await expect(content).toBeVisible({timeout:45000});
-  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('flashKanji.progress.v2')||'{}').xp)).toBe(prior);
+  // Opening N4 for the first time legitimately earns 25 XP and 5 Moon.
+  // Wait for the actual persisted achievement rather than racing the idle save.
+  await expect.poll(async()=> (await snapshot()).achievements?.n4_next_step?.rewardXp,{timeout:15000}).toBe(25);
+  const after = await snapshot();
+  expect(after.n4Course.opened).toBe(true);
+  expect(after.xp).toBe(prior.xp + 25);
+  expect(after.moonFragments).toBe(prior.moonFragments + 5);
+  expect(after.achievements.n4_next_step).toMatchObject({rewardXp:25,rewardFragments:5});
+  expect(Object.keys(after.achievements).filter(id=>!prior.achievements[id])).toEqual(['n4_next_step']);
+  expect(rewardTransactions(after)).toHaveLength(1);
+  expect(rewardTransactions(after)[0]).toMatchObject({xp:25,coins:5});
+  expect(after.cards["1"]).toEqual(prior.cards["1"]);
+  expect(after.n4Course.completedLessons).toEqual(prior.n4Course.completedLessons);
+  // Reload the successful route; ensure its new app-open save has settled too.
+  // The same achievement and transaction must not be awarded a second time.
+  await page.reload();
+  await expect(content).toBeVisible({timeout:45000});
+  await expect.poll(async()=> (await snapshot()).appOpens,{timeout:15000}).toBeGreaterThan(after.appOpens);
+  const again = await snapshot();
+  expect(again.xp).toBe(after.xp);
+  expect(again.moonFragments).toBe(after.moonFragments);
+  expect(again.achievements).toEqual(after.achievements);
+  expect(rewardTransactions(again)).toEqual(rewardTransactions(after));
+  expect(again.cards["1"]).toEqual(prior.cards["1"]);
+  expect(again.n4Course.completedLessons).toEqual(prior.n4Course.completedLessons);
 });
