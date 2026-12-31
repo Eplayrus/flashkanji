@@ -257,17 +257,22 @@
             <path d="M9.65 18.5a2.4 2.4 0 0 0 4.7 0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" />
           </svg>
         </button>
-        <button class="icon-btn" type="button" data-action="theme" aria-label="Сменить тему" title="Тема">◐</button>
-        <button class="icon-btn" type="button" data-action="language" aria-label="Сменить язык" title="Язык">RU</button>
-        <button class="icon-btn" type="button" data-action="sound" aria-label="Звук" title="Звук">
+        <details class="header-settings" id="headerSettings">
+          <summary class="header-settings-toggle"><span aria-hidden="true">⚙</span><span data-setting-label="settings">Настройки</span></summary>
+          <div class="header-settings-panel" aria-label="Настройки">
+            <div class="header-setting-row"><span data-setting-label="theme">Тема</span><button class="icon-btn" type="button" data-action="theme" aria-label="Сменить тему" title="Тема">◐</button></div>
+            <div class="header-setting-row"><span data-setting-label="language">Язык</span><button class="icon-btn" type="button" data-action="language" aria-label="Сменить язык" title="Язык">RU</button></div>
+            <div class="header-setting-row"><span data-setting-label="sound">Звук</span><button class="icon-btn" type="button" data-action="sound" aria-label="Звук" title="Звук">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M4 10v4h4l6 4V6l-6 4H4Z" fill="currentColor" />
             <path d="M16 9c1 1 1.5 2 1.5 3s-.5 2-1.5 3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" />
             <path d="M18.5 6.5c2 1.9 2.5 4.1 2.5 5.5s-.5 3.6-2.5 5.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" />
           </svg>
-        </button>
-        <button class="icon-btn" type="button" data-action="export" aria-label="Экспорт прогресса" title="Экспорт">⇩</button>
-        <button class="icon-btn" type="button" data-action="import" aria-label="Импорт прогресса" title="Импорт">⇧</button>
+        </button></div>
+            <div class="header-setting-row"><span data-setting-label="export">Экспорт прогресса</span><button class="icon-btn" type="button" data-action="export" aria-label="Экспорт прогресса" title="Экспорт">⇩</button></div>
+            <div class="header-setting-row"><span data-setting-label="import">Импорт прогресса</span><button class="icon-btn" type="button" data-action="import" aria-label="Импорт прогресса" title="Импорт">⇧</button></div>
+          </div>
+        </details>
       </div>
     </header>
 

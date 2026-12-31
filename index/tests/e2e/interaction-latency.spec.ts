@@ -96,7 +96,7 @@ test("sidebar route buttons keep immediate click feedback", async ({ page }) => 
   await clickRouteAndMeasure(page, "dictionary", /Словарь|Dictionary/i);
   await clickRouteAndMeasure(page, "download", /Скачать|Download/i);
   await clickRouteAndMeasure(page, "about", /О Flash Kanji|About Flash Kanji|О проекте/i);
-  await clickRouteAndMeasure(page, "home", /Небольшой урок|Small lesson|Главная|Flash Kanji/i);
+  await clickRouteAndMeasure(page, "home", /Твой японский на сегодня|Your Japanese today|Главная|Flash Kanji/i);
 });
 
 test("home route stays fast after deferred dictionary data has loaded", async ({ page }) => {
@@ -106,7 +106,7 @@ test("home route stays fast after deferred dictionary data has loaded", async ({
 
   await page.waitForTimeout(6500);
 
-  await clickRouteAndMeasure(page, "home", /Небольшой урок|Small lesson|Главная|Flash Kanji/i);
+  await clickRouteAndMeasure(page, "home", /Твой японский на сегодня|Your Japanese today|Главная|Flash Kanji/i);
 });
 
 test("review answer controls keep fast feedback without disabling selectable study text", async ({ page }) => {

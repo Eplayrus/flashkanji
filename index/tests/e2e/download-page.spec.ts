@@ -86,7 +86,8 @@ test("home hero opens the embedded download route without leaving the SPA", asyn
   });
   await page.goto("./#home");
 
-  const downloadButton = page.locator(".home-hero-actions .home-download-cta");
+  await page.locator('[data-action="home-panel-toggle"][data-panel="tools"]').click();
+  const downloadButton = page.locator(".home-v2-extra .home-download-cta");
   await expect(downloadButton).toBeVisible();
   await expect(downloadButton).toHaveAttribute("data-route", "download");
 

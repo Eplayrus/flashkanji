@@ -256,7 +256,8 @@ test("completed N5 lesson facts migrate to canonical completedLessons", async ({
   });
 
   await page.goto("./#home");
-  await expect(page.locator("#app")).toContainText(/1\/10 уроков|1\/10 lessons/);
+  await page.locator('[data-action="home-panel-toggle"][data-panel="tools"]').click();
+  await expect(page.locator(".home-route-track")).toContainText(/1\/10 уроков|1\/10 lessons/);
 });
 
 test("Back and Forward keep valid routes and Not Found states distinct", async ({ page }) => {

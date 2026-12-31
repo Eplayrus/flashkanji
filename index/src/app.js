@@ -35,10 +35,12 @@ import {
     resolveShopPurchase
 } from "./services/shop";
 import { stableShuffledOptions } from "./services/optionShuffle";
+import { readerLevels, readerStories, getReaderPassage, readerSegments, readerCompletionKey, makeReaderExercises, dailyReaderExercises } from "./features/dailyReader";
 import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from "./services/jlptLessonState";
 
 (() => {
     "use strict";
+    const dailyReaderById = new Map(dailyReaderExercises.map(exercise => [exercise.id, exercise]));
     const PWA_INSTALL_STORAGE_KEY = "flashKanji.pwaInstallPrompt.v2";
     const PWA_INSTALL_STORAGE_KEY_LEGACY = "flashKanji.pwaInstallPrompt.v1";
     const NOTIFICATION_STORAGE_KEY = "flashKanji.notificationPrompt.v1";
@@ -366,6 +368,11 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     let lastUxSoundAt = 0;
     let toastTimer = 0;
     let renderRaf = 0;
+    let lastRenderedLocation = null;
+    let scrollIntentVersion = 0;
+    let heldAppMinHeight = null;
+    for (const event of ["wheel", "touchmove", "pointerdown", "keydown"])
+        window.addEventListener(event, () => { scrollIntentVersion++; }, { capture: true, passive: true });
     let progressSaveTimer = 0;
     let progressSaveQueued = false;
     let evaSaveTimer = 0;
@@ -934,7 +941,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             || LEVEL_ORDER.some((level) => {
                 const course = state.progress[`${level.toLowerCase()}Course`];
                 return Object.keys(course?.completedLessons || {}).length || Object.keys(course?.exerciseSrs || {}).length;
-            }) || Object.keys(state.progress.readingExercises || {}).length
+            }) || Object.keys(state.progress.readingExercises || {}).some(id => !dailyReaderById.has(id))
             || ["hiragana", "katakana"].some((slug) => {
                 const course = state.progress.kanaCourses?.courses?.[slug];
                 return Object.keys(course?.review || {}).length || Object.keys(course?.lessons || {}).length;
@@ -967,7 +974,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 await Promise.all(usedLevels.map((level) => ensureJlptCourseData(level, { renderAfter: false })));
                 // Reading history needs reading sources, not vocabulary, strokes,
                 // monetization, every listening file and the entire deferred bundle.
-                if (Object.keys(state.progress.readingExercises || {}).length)
+                if (Object.keys(state.progress.readingExercises || {}).some(id => !dailyReaderById.has(id)))
                     await loadReviewReadingData();
                 hydrateProgress();
             }
@@ -981,7 +988,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return reviewContentPromise;
     }
     async function loadReviewReadingData() {
-        const saved = Object.entries(state.progress.readingExercises || {});
+        const saved = Object.entries(state.progress.readingExercises || {}).filter(([id]) => !dailyReaderById.has(id));
+        if (!saved.length) return;
         const levels = new Set(saved.map(([, progress]) => canonicalJlptLevel(progress.level)).filter(Boolean));
         if (saved.some(([, progress]) => !canonicalJlptLevel(progress.level))) LEVEL_ORDER.forEach((level) => levels.add(level));
         await Promise.all([...levels].map(async (level) => {
@@ -3401,6 +3409,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             },
             jlptLessonPractice: { activeIds: {}, selected: {}, checked: {}, results: {}, completed: {} },
             readingExercises: {},
+            dailyReaderCompleted: {},
             n5Course: defaultN5CourseProgress(),
             n4Course: defaultN4CourseProgress(),
             n3Course: defaultN3CourseProgress(),
@@ -3464,6 +3473,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             sentencePractice: mergeSentencePractice(base.sentencePractice, saved.sentencePractice || {}),
             jlptLessonPractice: mergeJlptLessonPractice(base.jlptLessonPractice, saved.jlptLessonPractice || {}),
             readingExercises: { ...base.readingExercises, ...(saved.readingExercises || {}) },
+            dailyReaderCompleted: { ...base.dailyReaderCompleted, ...(saved.dailyReaderCompleted || {}) },
             n5Course: mergeN5CourseProgress(base.n5Course, saved.n5Course || {}),
             n4Course: mergeN4CourseProgress(base.n4Course, saved.n4Course || {}),
             n3Course: mergeN3CourseProgress(base.n3Course, saved.n3Course || {}),
@@ -4555,16 +4565,14 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         skipPendingFocusOnce = true;
         renderImmediate();
         scrollPageToTop();
-        scheduleScrollPageToTop();
-        window.setTimeout(scrollPageToTop, 120);
-        window.setTimeout(scrollPageToTop, 320);
     }
     function captureViewport() {
         if (typeof window === "undefined")
             return { scrollX: 0, scrollY: 0 };
         return {
             scrollX: window.scrollX,
-            scrollY: window.scrollY
+            scrollY: window.scrollY,
+            location: scrollLocationKey()
         };
     }
     function renderStudyUpdate({ scrollPolicy = STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot = null } = {}) {
@@ -4582,17 +4590,21 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (active && typeof active.blur === "function")
             active.blur();
     }
-    function scheduleStudySideEffects(label, task, options = {}) {
+    // A completed study action is one durable transaction, not background work.
+    // Persist the SRS mutation together with every reward and achievement before
+    // revealing feedback/Next. Idle callbacks are reserved for non-critical saves.
+    function commitStudyResult(label, effects, options = {}) {
+        options.commit?.();
+        saveProgress({ immediate: true });
+        renderStudyUpdate({
+            scrollPolicy: options.scrollPolicy || STUDY_SCROLL_POLICY.PRESERVE,
+            viewportSnapshot: options.viewportSnapshot || null
+        });
         scheduleNonCriticalTask(label, () => {
-            const result = task?.();
+            const result = effects?.();
             if (result && typeof result.then === "function") {
                 result.catch((error) => console.warn(`[Flash Kanji] ${label} failed.`, error));
             }
-            saveProgress();
-            renderStudyUpdate({
-                scrollPolicy: options.scrollPolicy || (options.scrollTop ? STUDY_SCROLL_POLICY.TOP : STUDY_SCROLL_POLICY.PRESERVE),
-                viewportSnapshot: options.viewportSnapshot || null
-            });
         });
     }
     function claimStudyAction(target) {
@@ -5607,6 +5619,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         });
     }
     function handleClick(event) {
+        const settingsPanel = document.querySelector("#headerSettings[open]");
+        if (settingsPanel && !event.target.closest("#headerSettings")) settingsPanel.open = false;
         if (event.target.classList?.contains("detail-backdrop")) {
             playUxSound("menu_close");
             state.detailCardId = null;
@@ -5633,6 +5647,21 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (!target)
             return;
         const action = target.dataset.action;
+        if (action === "home-panel-toggle") {
+            const panel = target.dataset.panel;
+            if (panel === "reader") homeReaderOpen = !homeReaderOpen;
+            else if (panel === "tools") homeToolsOpen = !homeToolsOpen;
+            else if (panel === "footer") homeFooterOpen = !homeFooterOpen;
+            else return;
+            const snapshot = captureViewport();
+            renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot: snapshot });
+            document.querySelector(`[data-action="home-panel-toggle"][data-panel="${panel}"]`)?.focus({ preventScroll: true });
+            return;
+        }
+        if (action?.startsWith("daily-reader-")) {
+            handleDailyReaderAction(action, target);
+            return;
+        }
         if (action === "review-next-batch") {
             state.reviewSession = null;
             reviewBacklogCache = null;
@@ -6632,10 +6661,25 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         run();
     }
     function queueJlptLessonStart(level, preferredLessonId = "") {
+        const canonical = canonicalJlptLevel(level);
+        if (!canonical) return;
         const token = ++routeNavigationToken;
-        if (token !== routeNavigationToken)
+        const knownLesson = String(preferredLessonId || "") || textbookContinueLessonId(canonical);
+        if (knownLesson) {
+            openJlptLessonStart(canonical, knownLesson);
             return;
-        openJlptLessonStart(level, preferredLessonId);
+        }
+        // Home renders before the deferred textbook catalog. Navigate into its
+        // real loading view rather than silently dropping a quick cold click.
+        setRoute("textbooks", null, canonical);
+        void ensureJlptCourseData(canonical).then(() => {
+            if (token !== routeNavigationToken || state.route !== "textbooks"
+                || state.activeTextbookLevel !== canonical || state.activeTextbookSubroute) return;
+            const lesson = textbookContinueLessonId(canonical);
+            if (lesson) openJlptLessonStart(canonical, lesson);
+        }).catch(() => {
+            // The textbook route displays its own retry/error state.
+        });
     }
     function setRoute(route, focus = null, subroute = null) {
         if (route === "learn") {
@@ -6802,8 +6846,29 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             return false;
         return !new Set(["review", "final", "final-test", "kanji", "grammar", "reading", "listening"]).has(raw);
     }
+    function scrollLocationKey() {
+        return location.pathname + location.search + location.hash;
+    }
     function renderNow() {
+        const renderLocation = scrollLocationKey();
+        const scrollIntent = scrollIntentVersion;
+        const samePage = lastRenderedLocation === renderLocation;
+        const viewport = samePage && state.pendingFocus !== "__scroll-top__" && (!state.pendingFocus || skipPendingFocusOnce) ? captureViewport() : null;
         const renderContext = routeRenderCoordinator.begin(state.route);
+        // Keep visited interactive roots laid out until leaving this route.
+        // content-visibility:auto otherwise shrinks a freshly remounted grid
+        // to its 820px placeholder, clamping the user's viewport.
+        app.classList.toggle("is-scroll-stable", samePage &&
+            (app.classList.contains("is-scroll-stable") || (viewport?.scrollY || 0) > 0));
+        // Keep the extent for the current frame while charts, images or
+        // preview decorations are inserted; release before the next paint.
+        if (viewport && viewport.scrollY > 0) {
+            if (heldAppMinHeight === null) heldAppMinHeight = app.style.minHeight;
+            app.style.minHeight = Math.max(app.offsetHeight, parseFloat(app.style.minHeight) || 0) + "px";
+        } else if (heldAppMinHeight !== null) {
+            app.style.minHeight = heldAppMinHeight;
+            heldAppMinHeight = null;
+        }
         // Stroke demos belong to the mounted writing canvas, not to the SPA shell.
         cancelAnimationFrame(writingSession.demoAnimationId);
         writingSession.demoAnimationId = 0;
@@ -6859,16 +6924,31 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 return;
             app.innerHTML = `${html}${renderSiteFooter()}${renderGlobalOverlays()}`;
             document.body.classList.toggle("modal-open", Boolean(state.detailCardId || isRewardModalVisible() || state.finalTestModal || state.contactModal || state.pwaInstallHelpVisible || state.changelogModal));
+            lastRenderedLocation = renderLocation;
+            // Replacing the complete page can synchronously clamp the viewport.
+            // Restore in the same frame; never chase a user with delayed timers.
+            if (viewport) restoreViewportScroll(viewport.scrollX, viewport.scrollY);
             syncMascotSpeechTimers();
             requestAnimationFrame(() => {
+                if (!renderContext.isCurrent()) return;
+                if (heldAppMinHeight !== null) {
+                    app.style.minHeight = heldAppMinHeight;
+                    heldAppMinHeight = null;
+                }
                 applyPendingFocus();
-                syncScrollToggleButton();
                 syncFlashKanjiOnboarding();
+                if (viewport && scrollIntentVersion === scrollIntent && scrollLocationKey() === renderLocation)
+                    restoreViewportScroll(viewport.scrollX, viewport.scrollY);
+                syncScrollToggleButton();
             });
         }
         catch (error) {
             if (renderContext.isCurrent()) {
                 console.error(`[Flash Kanji] route=${state.route} build=${BUILD_VERSION}`, error?.stack || error);
+                if (heldAppMinHeight !== null) {
+                    app.style.minHeight = heldAppMinHeight;
+                    heldAppMinHeight = null;
+                }
                 app.innerHTML = renderRouteError(error);
             }
         }
@@ -6914,20 +6994,13 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             return;
         }
         skipPendingFocusOnce = true;
-        const snapshot = viewportSnapshot || captureViewport();
-        const scrollX = Number(snapshot?.scrollX || 0);
-        const scrollY = Number(snapshot?.scrollY || 0);
+        const current = captureViewport();
+        // An async save/reward must not drag the person back to an old position.
+        const snapshot = viewportSnapshot?.location === current.location &&
+            Math.abs(viewportSnapshot.scrollY - current.scrollY) <= 2 ? viewportSnapshot : current;
         blurActiveElement();
         renderImmediate();
-        restoreViewportScroll(scrollX, scrollY);
-        requestAnimationFrame(() => {
-            restoreViewportScroll(scrollX, scrollY);
-            requestAnimationFrame(() => restoreViewportScroll(scrollX, scrollY));
-        });
-        window.setTimeout(() => restoreViewportScroll(scrollX, scrollY), 120);
-        window.setTimeout(() => restoreViewportScroll(scrollX, scrollY), 320);
-        window.setTimeout(() => restoreViewportScroll(scrollX, scrollY), 640);
-        window.setTimeout(() => restoreViewportScroll(scrollX, scrollY), 840);
+        restoreViewportScroll(snapshot.scrollX, snapshot.scrollY);
     }
     function render() {
         scheduleRender();
@@ -7500,10 +7573,12 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             document.body.scrollTop = 0;
         window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     }
-    function scheduleScrollPageToTop() {
-        if (typeof window === "undefined")
-            return;
-        requestAnimationFrame(() => requestAnimationFrame(() => scrollPageToTop()));
+    function scheduleScrollPageToTop(force = false) {
+        if (typeof window === "undefined") return;
+        const target = scrollLocationKey();
+        if (!force && lastRenderedLocation === target) return;
+        // Real navigation: reset now, before new content, without stale callbacks.
+        scrollPageToTop();
     }
     function scrollPageToBottom() {
         if (typeof window === "undefined")
@@ -7650,8 +7725,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const navHeading = ru ? "Навигация" : "Navigation";
         const socialsHeading = ru ? "Соцсети" : "Social";
         return `
-      <footer class="seo-footer site-footer" aria-label="${escapeAttr(ru ? "Подвал сайта" : "Site footer")}">
-        <div class="site-footer-grid">
+      <footer class="seo-footer site-footer ${state.route === "home" ? "home-v2-footer" : ""}" aria-label="${escapeAttr(ru ? "Подвал сайта" : "Site footer")}">
+        ${state.route === "home" ? `<button class="home-v2-footer-toggle" type="button" data-action="home-panel-toggle" data-panel="footer" aria-expanded="${homeFooterOpen}" aria-controls="home-footer-content"><span>© Flash Kanji ${year}</span><strong>${escapeHtml(ru ? "О проекте и соцсети" : "About and social links")} ${homeFooterOpen ? "−" : "+"}</strong></button>` : ""}
+        <div id="home-footer-content" class="site-footer-grid" ${state.route === "home" && !homeFooterOpen ? "hidden" : ""}>
           <section class="site-footer-brand" aria-label="${escapeAttr(ru ? "О проекте" : "About Flash Kanji")}">
             <span class="pill">Flash Kanji</span>
             <p class="site-footer-blurb">${escapeHtml(blurb)}</p>
@@ -7678,7 +7754,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             </section>
           </div>
         </div>
-        <div class="site-footer-bottom">
+        <div class="site-footer-bottom" ${state.route === "home" ? "hidden" : ""}>
           <p class="site-footer-copy">© Flash Kanji ${year}</p>
         </div>
       </footer>
@@ -7947,17 +8023,16 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     `;
     }
     function applyPendingFocus() {
-        if (!state.pendingFocus)
-            return;
         if (skipPendingFocusOnce) {
             skipPendingFocusOnce = false;
             state.pendingFocus = null;
             return;
         }
+        if (!state.pendingFocus) return;
         const focus = state.pendingFocus;
         state.pendingFocus = null;
         if (focus === "__scroll-top__") {
-            scheduleScrollPageToTop();
+            scheduleScrollPageToTop(true);
             return;
         }
         const selectors = {
@@ -8055,6 +8130,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         setLabel('.icon-btn[data-action="export"]', labels.exportProgress, labels.exportTitle);
         setLabel('.icon-btn[data-action="import"]', labels.importProgress, labels.importTitle);
         setLabel('.sidebar-user-open[data-action="route"][data-route="stats"]', labels.openProfile, labels.profileTitle);
+        const settingLabels = ru ? { settings: "Настройки", theme: "Тема", language: "Язык", sound: "Звук", export: "Экспорт прогресса", import: "Импорт прогресса" } : { settings: "Settings", theme: "Theme", language: "Language", sound: "Sound", export: "Export progress", import: "Import progress" };
+        document.querySelectorAll("[data-setting-label]").forEach(element => { element.textContent = settingLabels[element.dataset.settingLabel] || ""; });
+        document.querySelector(".header-settings-panel")?.setAttribute("aria-label", settingLabels.settings);
     }
     function syncSidebarChrome() {
         const progressBar = $("#sidebarProgressBar");
@@ -8088,136 +8166,184 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (userSubtitle)
             userSubtitle.textContent = `${learningPathLabels().level} ${level} · ${state.progress?.streak?.current || 0} ${learningPathLabels().streak}`;
     }
+    let dailyReaderLevel = null;
+    let dailyReaderStoryId = null;
+    let homeReaderOpen = false;
+    let homeToolsOpen = false;
+    let homeFooterOpen = false;
+    let dailyReaderWord = null;
+    let dailyReaderTranslationOpen = false;
+    function selectedDailyReader() {
+        const level = readerLevels.includes(dailyReaderLevel) ? dailyReaderLevel : (canonicalJlptLevel(homeLessonAction().level) || "N5");
+        const completed = state.progress.dailyReaderCompleted || {};
+        const storyId = readerStories.some(story => story.id === dailyReaderStoryId)
+            ? dailyReaderStoryId : (readerStories.find(story => !completed[readerCompletionKey(story.id, level)]) || readerStories[0]).id;
+        return getReaderPassage(storyId, level);
+    }
+    function renderDailyReader() {
+        const selected = selectedDailyReader();
+        if (!selected) return "";
+        const { story, level, passage } = selected;
+        const ru = lang() === "ru";
+        const completed = state.progress.dailyReaderCompleted || {};
+        const done = Boolean(completed[readerCompletionKey(story.id, level)]);
+        const allDone = readerStories.filter(item => Boolean(completed[readerCompletionKey(item.id, level)])).length;
+        const activeWord = passage.words.find(word => word.id === dailyReaderWord);
+        const title = localized(story.title);
+        return `
+        <article class="study-card daily-reader" aria-labelledby="daily-reader-title" tabindex="-1" data-reader-level="${escapeAttr(level)}" data-reader-story="${escapeAttr(story.id)}">
+          <div class="section-head">
+            <div>
+              <span class="eyebrow accent">${escapeHtml(ru ? "ЧТЕНИЕ В КОНТЕКСТЕ" : "READ IN CONTEXT")}</span>
+              <h2 id="daily-reader-title">${escapeHtml(ru ? "Мини-истории с Евой и Леей" : "Mini stories with Eva and Lea")}</h2>
+              <p>${escapeHtml(ru ? "Одна история, пять уровней. Выбери свой, прочитай и закрепи лексику в повторении." : "One story, five levels. Pick yours, read, and remember the words in review.")}</p>
+            </div>
+            <span class="pill" data-reader-progress>${allDone}/${readerStories.length}</span>
+          </div>
+          <div class="daily-reader-levels" role="group" aria-label="${escapeAttr(ru ? "Уровень чтения" : "Reading level")}">
+            ${readerLevels.map(item => `<button type="button" class="btn ${item === level ? "primary" : "ghost"}" data-action="daily-reader-level" data-level="${item}" aria-pressed="${item === level}">${item}</button>`).join("")}
+          </div>
+          <div class="daily-reader-story-tabs" role="group" aria-label="${escapeAttr(ru ? "История" : "Story")}">
+            ${readerStories.map(item => `<button type="button" class="btn ${item.id === story.id ? "primary" : "ghost"}" data-action="daily-reader-story" data-story="${item.id}" aria-pressed="${item.id === story.id}">${completed[readerCompletionKey(item.id, level)] ? "✓ " : ""}${escapeHtml(localized(item.title))}</button>`).join("")}
+          </div>
+          <h3>${escapeHtml(title)} <span class="pill">${level}</span></h3>
+          <p class="daily-reader-hint">${escapeHtml(ru ? "Нажми на выделенное слово, чтобы узнать его чтение и значение. Не все слова отмечены: это короткий вводный курс." : "Tap a highlighted word for its reading and meaning. This short starter series glosses selected vocabulary.")}</p>
+          <p class="daily-reader-jp" lang="ja">${readerSegments(passage).map(segment => segment.word ? `<button type="button" class="daily-reader-word" data-action="daily-reader-word" data-word="${escapeAttr(segment.word.id)}" aria-expanded="${activeWord?.id === segment.word.id}">${escapeHtml(segment.text)}</button>` : escapeHtml(segment.text)).join("")}</p>
+          <div class="daily-reader-gloss" aria-live="polite">
+            ${activeWord ? `<strong lang="ja">${escapeHtml(activeWord.text)} — ${escapeHtml(activeWord.reading)}</strong><span>${escapeHtml(localized(activeWord.meaning))}</span><button type="button" class="btn ghost daily-reader-speech" data-action="daily-reader-speak" data-word="${escapeAttr(activeWord.id)}">${escapeHtml(ru ? "▶ Прослушать" : "▶ Listen")}</button>` : `<span>${escapeHtml(ru ? "Здесь появится подсказка к выбранному слову." : "Tap a word to see its meaning here.")}</span>`}
+          </div>
+          <button type="button" class="btn ghost" data-action="daily-reader-translation" aria-expanded="${dailyReaderTranslationOpen}">${escapeHtml(ru ? "Перевод текста" : "Passage translation")}</button>
+          ${dailyReaderTranslationOpen ? `<p class="daily-reader-full-translation">${escapeHtml(localized(passage.translation))}</p>` : ""}
+          <div class="daily-reader-cta">
+            ${done
+                ? `<span class="daily-reader-done" role="status">${escapeHtml(ru ? "✓ Текст прочитан. Лексика добавлена в повторение." : "✓ Passage completed. Vocabulary added to review.")}</span><button type="button" class="btn primary" data-action="home-review">${escapeHtml(ru ? "Открыть общую очередь SRS" : "Open the SRS review queue")}</button>`
+                : `<button type="button" class="btn primary" data-action="daily-reader-complete">${escapeHtml(ru ? `Завершить чтение и добавить ${passage.words.length} слова в SRS` : `Finish reading and add ${passage.words.length} words to SRS`)}</button>`}
+          </div>
+          <p class="daily-reader-hint">${escapeHtml(ru ? "Сначала прочитай историю, затем выполни короткое повторение. Слова вернутся по расписанию SRS." : "Read the story, then do a short review. The vocabulary comes back on the SRS schedule.")}</p>
+        </article>`;
+    }
+    function handleDailyReaderAction(action, target) {
+        if (action === "daily-reader-open") {
+            if (!homeReaderOpen) {
+                homeReaderOpen = true;
+                renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot: captureViewport() });
+            }
+            const panel = document.querySelector(".daily-reader");
+            if (panel) {
+                panel.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+                panel.focus({ preventScroll: true });
+            }
+            return;
+        }
+        const current = selectedDailyReader();
+        if (!current) return;
+        if (action === "daily-reader-speak") {
+            const word = current.passage.words.find(item => item.id === target.dataset.word);
+            if (word) playKanaTts(word.reading);
+            return;
+        }
+        const viewportSnapshot = captureViewport();
+        if (action === "daily-reader-level" && readerLevels.includes(target.dataset.level)) {
+            dailyReaderStoryId = current.story.id;
+            dailyReaderLevel = target.dataset.level;
+            dailyReaderWord = null;
+            dailyReaderTranslationOpen = false;
+        } else if (action === "daily-reader-story" && readerStories.some(story => story.id === target.dataset.story)) {
+            dailyReaderLevel = current.level;
+            dailyReaderStoryId = target.dataset.story;
+            dailyReaderWord = null;
+            dailyReaderTranslationOpen = false;
+        } else if (action === "daily-reader-word" && current.passage.words.some(word => word.id === target.dataset.word)) {
+            dailyReaderWord = dailyReaderWord === target.dataset.word ? null : target.dataset.word;
+        } else if (action === "daily-reader-translation") {
+            dailyReaderTranslationOpen = !dailyReaderTranslationOpen;
+        } else if (action === "daily-reader-complete") {
+            const key = readerCompletionKey(current.story.id, current.level);
+            state.progress.dailyReaderCompleted ||= {};
+            if (state.progress.dailyReaderCompleted[key]) return;
+            const now = new Date().toISOString();
+            for (const exercise of makeReaderExercises(current.story.id, current.level)) {
+                if (state.progress.readingExercises?.[exercise.id]?.readerEnrolledAt || state.progress.readingExercises?.[exercise.id]?.lastReviewedAt)
+                    continue;
+                setReadingExerciseProgress(exercise, {
+                    ...defaultReadingExerciseProgress(exercise), sourceKind: "daily-reader", readerEnrolledAt: now,
+                    state: "Learning", srsStep: 0, dueAt: now
+                });
+            }
+            state.progress.dailyReaderCompleted[key] = now;
+            dailyReaderStoryId = current.story.id;
+            dailyReaderLevel = current.level;
+            saveProgress({ immediate: true });
+        } else return;
+        renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot });
+        // Restore keyboard focus without moving the viewport after the app's same-route render.
+        const match = Array.from(document.querySelectorAll(".daily-reader [data-action]")).find(button =>
+            button.dataset.action === action &&
+            (!target.dataset.word || target.dataset.word === button.dataset.word) &&
+            (!target.dataset.level || target.dataset.level === button.dataset.level) &&
+            (!target.dataset.story || target.dataset.story === button.dataset.story));
+        match?.focus({ preventScroll: true });
+    }
     function renderHome() {
         if (!state.n5Textbook?.items?.length)
             void ensureLearningPathMapData();
         const homeScene = homeEvaScene();
         const lessonAction = homeLessonAction();
         const reviewQueue = getReviewQueueCount();
-        const preview = learningPathHomePreview();
-        const summaryStats = learningPathSummaryStats();
-        const labels = learningPathLabels();
-        const levelInfo = getLevelInfo();
-        const percent = Math.max(0, Math.min(100, Math.round(levelInfo.percent || 0)));
         const ru = lang() === "ru";
-        const homeTasks = ru
-            ? [
-                {
-                    action: "home-review",
-                    icon: "↻",
-                    title: "Повторение",
-                    detail: reviewQueue > 0 ? `${reviewQueue} карточек ждут тебя.` : "Очередь пуста, но тренировка всегда под рукой.",
-                    count: reviewQueue
-                },
-                {
-                    action: "home-lesson",
-                    icon: "文",
-                    title: lessonAction.label,
-                    detail: preview.title || labels.mapHint,
-                    count: state.progress.level,
-                    level: lessonAction.level,
-                    lessonId: lessonAction.lessonId || ""
-                },
-                {
-                    action: "route",
-                    route: "eva-room",
-                    icon: "☾",
-                    title: "Комната Евы",
-                    detail: "Диалоги, фон и Moon Fragments.",
-                    count: state.progress.moonFragments
-                }
-            ]
-            : [
-                {
-                    action: "home-review",
-                    icon: "↻",
-                    title: "Review",
-                    detail: reviewQueue > 0 ? `${reviewQueue} cards are waiting.` : "The queue is empty, but practice is always ready.",
-                    count: reviewQueue
-                },
-                {
-                    action: "home-lesson",
-                    icon: "文",
-                    title: lessonAction.label,
-                    detail: preview.title || labels.mapHint,
-                    count: state.progress.level,
-                    level: lessonAction.level,
-                    lessonId: lessonAction.lessonId || ""
-                },
-                {
-                    action: "route",
-                    route: "eva-room",
-                    icon: "☾",
-                    title: "Eva Room",
-                    detail: "Dialogue, backgrounds, and Moon Fragments.",
-                    count: state.progress.moonFragments
-                }
-            ];
+        const today = new Date().toDateString();
+        const readToday = Object.values(state.progress.dailyReaderCompleted || {}).some(value => new Date(value).toDateString() === today);
+        const nextStep = reviewQueue > 0 ? "review" : !readToday ? "read" : "practice";
+        const actionAttrs = `data-action="home-lesson" data-level="${escapeAttr(lessonAction.level)}" data-lesson-id="${escapeAttr(lessonAction.lessonId || "")}"`;
+        const primaryAttrs = nextStep === "review" ? `data-action="home-review" data-tour="home-review"`
+            : nextStep === "read" ? `data-action="daily-reader-open" data-tour="home-lesson" data-home-primary="true"`
+            : `${actionAttrs} data-tour="home-lesson"`;
+        const nextLabel = nextStep === "review" ? (ru ? `Повторить: ${reviewQueue}` : `Review: ${reviewQueue}`)
+            : nextStep === "read" ? (ru ? "Прочитать короткий текст" : "Read a short story") : (ru ? "Закрепить в учебнике" : "Practice in a lesson");
+        const stage = (key, n, title, detail, attrs, status) => `
+          <button type="button" class="home-task-item home-daily-step ${nextStep === key ? "is-next" : ""}" data-home-stage="${key}" ${attrs}>
+            <span class="home-step-number" aria-hidden="true">${n}</span>
+            <span class="home-step-copy"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(detail)}</small></span>
+            <span class="home-task-item-count home-step-state">${escapeHtml(status)}</span>
+            <span aria-hidden="true" class="home-step-arrow">›</span>
+          </button>`;
         const installCopy = pwaInstallCopy();
+        const labels = learningPathLabels();
         return `
-      <section class="page home-shell">
-        <article class="home-hero-card">
-          <img class="home-hero-moon" src="assets/decor/elements/crescent-moon.webp" alt="" aria-hidden="true" loading="eager" decoding="async" />
-          <div class="home-hero-copy">
-            <p class="eyebrow">JLPT N5-N1 · ${escapeHtml(ru ? "Учебники" : "Textbooks")} · ${escapeHtml(ru ? "Повторение" : "Review")}</p>
-            <h1 class="hero-title home-hero-title">${ru ? "Небольшой урок.<br><em>Большой шаг.</em>" : "Small lesson.<br><em>Big step.</em>"}</h1>
-            <p class="home-hero-note">${escapeHtml(preview.summary || (ru ? "Сегодня появится новый шаг вперед." : "Today brings a small but steady step forward."))}</p>
-            <p class="hero-subtitle">${escapeHtml(t("tagline"))}</p>
-            <div class="home-next-lesson">
-              <span class="pill">${escapeHtml(labels.nextLesson)}</span>
-              <strong>${escapeHtml(preview.title)}</strong>
-              <p>${escapeHtml(preview.summary || labels.mapHint)}</p>
-            </div>
+      <section class="page home-shell home-v2" data-home-next="${nextStep}" data-home-expanded="${homeReaderOpen || homeToolsOpen || homeFooterOpen}">
+        <article class="home-hero-card home-v2-hero">
+          <div class="home-v2-greeting">
+            <p class="home-v2-kicker">FLASH KANJI <span>日本語</span></p>
+            <h1>${escapeHtml(ru ? "Твой японский на сегодня" : "Your Japanese today")}</h1>
+            <p class="home-v2-hero-note">${escapeHtml(ru ? "Всего несколько минут. Ева и Лея помогут сделать следующий шаг." : "Just a few minutes. Eva and Lea are here to help you take the next step.")}</p>
             <div class="hero-actions home-hero-actions">
-              <button class="btn primary home-primary-cta" type="button" data-action="home-lesson" data-tour="home-lesson" data-level="${escapeAttr(lessonAction.level)}" data-lesson-id="${escapeAttr(lessonAction.lessonId || "")}">${escapeHtml(lessonAction.label)}</button>
-              ${reviewQueue > 0 ? `<button class="btn ghost home-primary-cta" type="button" data-action="home-review" data-tour="home-review">${escapeHtml(ru ? `Повторить: ${reviewQueue}` : `Review: ${reviewQueue}`)}</button>` : ""}
-              <button class="btn ghost home-primary-cta home-download-cta" type="button" data-action="route" data-route="download">${escapeHtml(ru ? "Скачать APK / PWA" : "Download APK / PWA")}</button>
+              <button class="btn primary home-v2-primary home-primary-cta" type="button" ${primaryAttrs}><strong>${escapeHtml(ru ? "Продолжить обучение" : "Continue learning")}</strong><small>${escapeHtml(nextLabel)}</small></button>
             </div>
-            <div class="home-hero-progress" aria-label="${escapeAttr(labels.level)}">
-              <progress class="progress-line" max="100" value="${escapeAttr(String(percent))}">0%</progress>
-              <b>${escapeHtml(`${percent}%`)}</b>
-            </div>
+          </div>
+          <div class="home-v2-mascots" aria-label="${escapeAttr(ru ? "Ева и Лея" : "Eva and Lea")}">
+            <img class="home-v2-lea" src="assets/mascots/leya_calm.webp" alt="${escapeAttr(ru ? "Лея" : "Lea")}" decoding="async" />
+            <button type="button" class="home-eva-avatar home-v2-eva" data-action="eva-click" data-character="eva" aria-label="${escapeAttr(homeScene.speaker)}"><img src="${escapeAttr(homeScene.sprite)}" alt="${escapeAttr(homeScene.speaker)}" decoding="async" onerror="this.src='assets/mascots/eva_normal.webp'" /></button>
           </div>
         </article>
-        <section class="metric-grid home-metrics" aria-label="${escapeAttr(labels.route)}">
-          ${summaryStats.map(renderHomeSummaryStat).join("")}
-        </section>
-        <section class="home-dashboard">
-          <div class="home-dashboard-main">
-            ${renderHomeKanaSection()}
-            <article class="study-card home-route-card">
-              <div class="section-head">
-                <div>
-                  <span class="eyebrow accent">${escapeHtml(ru ? "Маршрут N5" : "N5 route")}</span>
-                  <h2>${escapeHtml(ru ? "Твой путь сегодня" : "Your path today")}</h2>
-                </div>
-                <button class="text-button" type="button" data-action="route" data-route="textbooks">${escapeHtml(ru ? "Все учебники →" : "All textbooks →")}</button>
-              </div>
-              <div class="home-route-track">
-                ${homeJourneySteps().map(renderHomeJourneyStep).join("")}
-              </div>
-            </article>
-            <article class="study-card home-task-card">
-              <div class="section-head">
-                <div>
-                  <span class="eyebrow accent">${escapeHtml(ru ? "На сегодня" : "For today")}</span>
-                  <h2>${escapeHtml(ru ? "Короткие задачи" : "Quick tasks")}</h2>
-                </div>
-              </div>
-              <div class="home-task-list">
-                ${homeTasks.map(renderHomeTaskItem).join("")}
-              </div>
-            </article>
-            ${!isPwaInstalled() ? `
-              <article class="study-card home-install-card">
-                <button class="btn ghost" type="button" data-action="pwa-install">${escapeHtml(installCopy.install)}</button>
-                <p class="home-install-hint">${escapeHtml(installCopy.description)}${isIosSafari() ? ` ${escapeHtml(installCopy.iosInstruction)}` : ""}</p>
-              </article>
-            ` : ""}
+        <section class="home-v2-plan" aria-labelledby="home-plan-title">
+          <div class="home-plan-heading"><h2 id="home-plan-title">${escapeHtml(ru ? "План на сегодня" : "Today's plan")}</h2><span>${escapeHtml(ru ? "3 шага" : "3 steps")}</span></div>
+          <div class="home-daily-steps">
+            ${stage("review", "1", ru ? "Повторить" : "Review", ru ? (reviewQueue ? "Карточки уже ждут" : "Очередь SRS пуста") : (reviewQueue ? "Cards are ready" : "SRS queue is clear"), 'data-action="home-review"', String(reviewQueue))}
+            ${stage("read", "2", ru ? "Прочитать" : "Read", ru ? "Текст с переводом по нажатию" : "Tap words for their meaning", 'data-action="daily-reader-open"', readToday ? (ru ? "Готово" : "Done") : (ru ? "Текст" : "Story"))}
+            ${stage("practice", "3", ru ? "Закрепить" : "Practice", ru ? "Уроки и задания" : "Lessons and exercises", `${actionAttrs}${nextStep === "review" ? ' data-tour="home-lesson"' : ''}`, lessonAction.level)}
           </div>
-          <aside class="home-dashboard-side">
+        </section>
+        ${homeReaderOpen ? `<section class="home-v2-panel" id="home-reader-panel"><button type="button" class="home-panel-close" data-action="home-panel-toggle" data-panel="reader" aria-expanded="true">${escapeHtml(ru ? "Свернуть чтение" : "Collapse reading")} <span aria-hidden="true">−</span></button>${renderDailyReader()}</section>` : ""}
+        <section class="home-v2-secondary" aria-label="${escapeAttr(ru ? "Дополнительные возможности" : "More learning tools")}">
+          <button type="button" class="home-v2-tools" data-action="home-panel-toggle" data-panel="tools" aria-expanded="${homeToolsOpen}" aria-controls="home-extra-panel"><span><strong>${escapeHtml(ru ? "Ещё возможности" : "More tools")}</strong><small>${escapeHtml(ru ? "Кана, учебники, прогресс и общение" : "Kana, textbooks, progress and dialogue")}</small></span><b aria-hidden="true">${homeToolsOpen ? "−" : "+"}</b></button>
+          ${homeToolsOpen ? `<div class="home-v2-extra" id="home-extra-panel">
+            <section class="metric-grid home-metrics" aria-label="${escapeAttr(labels.route)}">${learningPathSummaryStats().map(renderHomeSummaryStat).join("")}</section>
+            ${renderHomeKanaSection()}
+            <article class="study-card home-route-card"><div class="section-head"><div><h2>${escapeHtml(ru ? "Учебный маршрут" : "Learning path")}</h2></div><button class="text-button" type="button" data-action="route" data-route="textbooks">${escapeHtml(ru ? "Все учебники ›" : "All textbooks ›")}</button></div><div class="home-route-track">${homeJourneySteps().map(renderHomeJourneyStep).join("")}</div></article>
             ${renderHomeEvaPanel(homeScene)}
-          </aside>
+            <div class="home-v2-links"><button class="btn ghost" type="button" data-action="route" data-route="eva-room">${escapeHtml(ru ? "Комната Евы" : "Eva Room")}</button><button class="btn ghost" type="button" data-action="route" data-route="stats">${escapeHtml(ru ? "Статистика и профиль" : "Stats and profile")}</button><button class="btn ghost home-download-cta" type="button" data-action="route" data-route="download">${escapeHtml(ru ? "Скачать APK / PWA" : "Download APK / PWA")}</button></div>
+            ${!isPwaInstalled() ? `<article class="study-card home-install-card"><button class="btn ghost" type="button" data-action="pwa-install">${escapeHtml(installCopy.install)}</button><p class="home-install-hint">${escapeHtml(installCopy.description)}${isIosSafari() ? ` ${escapeHtml(installCopy.iosInstruction)}` : ""}</p></article>` : ""}
+          </div>` : `<div id="home-extra-panel" hidden></div>`}
         </section>
       </section>
     `;
@@ -11266,9 +11392,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 text: labels.introQuestionHint,
                 answer: "review",
                 options: [
-                    { value: "review", label: { ru: "В повторение", en: "Into review" } },
-                    { value: "memory", label: { ru: "В архив навсегда", en: "Into permanent archive" } },
-                    { value: "skip", label: { ru: "Никуда, пока не забудешь", en: "Nowhere, until you forget" } }
+                    { value: "review", label: localized({ ru: "В повторение", en: "Into review" }) },
+                    { value: "memory", label: localized({ ru: "В архив навсегда", en: "Into permanent archive" }) },
+                    { value: "skip", label: localized({ ru: "Никуда, пока не забудешь", en: "Nowhere, until you forget" }) }
                 ]
             }
         ];
@@ -13330,8 +13456,15 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (!value)
             return;
         stopKanjiAudio();
-        if (!speakJapaneseReading(value))
-            toast(lang() === "ru" ? "Системная озвучка недоступна." : "System speech is not available.");
+        const requestId = kanjiAudioRequestId;
+        let reported = false;
+        const unavailable = () => {
+            if (reported || !isCurrentKanjiAudioRequest(requestId)) return;
+            reported = true;
+            toast(lang() === "ru" ? "Японская озвучка недоступна. Установи японский голос в системе." : "Japanese speech is unavailable. Install a Japanese system voice.");
+        };
+        if (!speakJapaneseReading(value, { onError: unavailable }))
+            unavailable();
     }
     function renderN5CoursePage(textbook) {
         state.activeTextbookLevel = "N5";
@@ -14876,7 +15009,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const now = new Date().toISOString();
         const inReviewMode = isReviewExerciseActive(canonical, exercise.id);
         const viewportSnapshot = captureViewport();
-        const scrollPolicy = inReviewMode ? STUDY_SCROLL_POLICY.TOP : STUDY_SCROLL_POLICY.PRESERVE;
+        const scrollPolicy = STUDY_SCROLL_POLICY.PRESERVE;
         const quietReward = Boolean(options.quietReward);
         if (inReviewMode && state.reviewExerciseResults?.[exercise.id])
             return;
@@ -14922,12 +15055,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                     options.markWordMistake?.(wordMistakeKey);
             }
         }
-        renderStudyUpdate({ scrollPolicy, viewportSnapshot });
-        saveProgress();
-        scheduleStudySideEffects("textbook exercise post-render effects", () => {
+        commitStudyResult("textbook exercise post-render effects", () => {
             playUxSound(correct ? "answer_correct" : "answer_wrong");
-            evaluateAchievements({ silent: quietReward });
-        }, { scrollPolicy, viewportSnapshot });
+        }, { scrollPolicy, viewportSnapshot, commit: () => evaluateAchievements({ silent: quietReward }) });
     }
     function readingExerciseRewardConfig(exercise) {
         const level = canonicalJlptLevel(exercise?.level || "");
@@ -14967,7 +15097,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const inReviewMode = isReviewExerciseActive(exercise.level, exercise.id, "reading");
         if (inReviewMode && state.reviewExerciseResults?.[exercise.id]?.completed) return;
         const viewportSnapshot = captureViewport();
-        const scrollPolicy = inReviewMode ? STUDY_SCROLL_POLICY.TOP : STUDY_SCROLL_POLICY.PRESERVE;
+        const scrollPolicy = STUDY_SCROLL_POLICY.PRESERVE;
         const quietReward = Boolean(options.quietReward);
         const progress = cloneProgress(readingExerciseProgress(exercise) || defaultReadingExerciseProgress(exercise));
         state.reviewExerciseResults ||= {};
@@ -15014,12 +15144,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             }
             if (inReviewMode)
                 trackReviewSessionComplete("reading-cloze");
-            renderStudyUpdate({ scrollPolicy, viewportSnapshot });
-            saveProgress();
-            scheduleStudySideEffects("reading cloze post-render effects", () => {
+            commitStudyResult("reading cloze post-render effects", () => {
                 playUxSound(correct ? "answer_correct" : "answer_wrong");
-                evaluateAchievements({ silent: quietReward });
-            }, { scrollPolicy, viewportSnapshot });
+            }, { scrollPolicy, viewportSnapshot, commit: () => evaluateAchievements({ silent: quietReward }) });
             return;
         }
         const question = exercise.question || exercise.questions?.[0] || null;
@@ -15044,12 +15171,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         else {
             state.progress.totalWrong += 1;
         }
-        saveProgress();
         if (!progress.completed) {
-            renderStudyUpdate({ scrollPolicy, viewportSnapshot });
-            scheduleStudySideEffects("reading question post-render sound", () => {
+            commitStudyResult("reading question post-render sound", () => {
                 playUxSound(correct ? "answer_correct" : "answer_wrong");
-            }, { scrollPolicy, viewportSnapshot });
+            }, { scrollPolicy, viewportSnapshot, commit: () => evaluateAchievements({ silent: quietReward }) });
             return;
         }
         const before = cloneProgress(progress);
@@ -15074,12 +15199,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         }
         if (inReviewMode)
             trackReviewSessionComplete("reading-exercise");
-        renderStudyUpdate({ scrollPolicy, viewportSnapshot });
-        saveProgress();
-        scheduleStudySideEffects("reading exercise post-render effects", () => {
+        commitStudyResult("reading exercise post-render effects", () => {
             playUxSound(correct ? "answer_correct" : "answer_wrong");
-            evaluateAchievements({ silent: quietReward });
-        }, { scrollPolicy, viewportSnapshot });
+        }, { scrollPolicy, viewportSnapshot, commit: () => evaluateAchievements({ silent: quietReward }) });
     }
     function answerReadingReview(target) {
         const active = activeReviewExerciseItem();
@@ -15301,12 +15423,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             state.progress.totalCorrect += 1;
             addReward(rating === "easy" ? (state.n5Meta?.rewards?.knowXp || 6) : (state.n5Meta?.rewards?.addToSrsXp || 4), 1, `n5_srs:${card.id}`, { silent: quietReward });
         }
-        renderStudyUpdate({ scrollPolicy, viewportSnapshot });
-        saveProgress();
-        scheduleStudySideEffects("N5 SRS post-render effects", () => {
+        commitStudyResult("N5 SRS post-render effects", () => {
             playUxSound(isForgottenRating(rating) ? "answer_wrong" : "answer_correct");
-            evaluateAchievements({ silent: quietReward });
-        }, { scrollPolicy, viewportSnapshot });
+        }, { scrollPolicy, viewportSnapshot, commit: () => evaluateAchievements({ silent: quietReward }) });
     }
     function markN5Writing(cardId) {
         const card = findCard(cardId);
@@ -16879,12 +16998,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             state.progress.totalCorrect += 1;
             addReward(rating === "easy" ? (state.n4Meta?.rewards?.knowXp || 7) : (state.n4Meta?.rewards?.addToSrsXp || 5), 1, `n4_srs:${card.id}`, { silent: quietReward });
         }
-        renderStudyUpdate({ scrollPolicy, viewportSnapshot });
-        saveProgress();
-        scheduleStudySideEffects("N4 SRS post-render effects", () => {
+        commitStudyResult("N4 SRS post-render effects", () => {
             playUxSound(isForgottenRating(rating) ? "answer_wrong" : "answer_correct");
-            evaluateAchievements({ silent: quietReward });
-        }, { scrollPolicy, viewportSnapshot });
+        }, { scrollPolicy, viewportSnapshot, commit: () => evaluateAchievements({ silent: quietReward }) });
     }
     function markN4Writing(cardId) {
         const card = findCard(cardId) || n4AllCards().find((item) => String(item.id) === String(cardId));
@@ -18593,12 +18709,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             state.progress.totalCorrect += 1;
             addReward(rating === "easy" ? (state.n3Meta?.rewards?.knowXp || 8) : (state.n3Meta?.rewards?.addToSrsXp || 6), 1, `n3_srs:${card.id}`, { silent: quietReward });
         }
-        renderStudyUpdate({ scrollPolicy, viewportSnapshot });
-        saveProgress();
-        scheduleStudySideEffects("N3 SRS post-render effects", () => {
+        commitStudyResult("N3 SRS post-render effects", () => {
             playUxSound(isForgottenRating(rating) ? "answer_wrong" : "answer_correct");
-            evaluateAchievements({ silent: quietReward });
-        }, { scrollPolicy, viewportSnapshot });
+        }, { scrollPolicy, viewportSnapshot, commit: () => evaluateAchievements({ silent: quietReward }) });
     }
     function markN3Writing(cardId) {
         const card = findCard(cardId) || n3AllCards().find((item) => String(item.id) === String(cardId));
@@ -20307,12 +20420,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             state.progress.totalCorrect += 1;
             addReward(rating === "easy" ? (state.n2Meta?.rewards?.knowXp || 9) : (state.n2Meta?.rewards?.addToSrsXp || 7), 1, `n2_srs:${card.id}`, { silent: quietReward });
         }
-        renderStudyUpdate({ scrollPolicy, viewportSnapshot });
-        saveProgress();
-        scheduleStudySideEffects("N2 SRS post-render effects", () => {
+        commitStudyResult("N2 SRS post-render effects", () => {
             playUxSound(isForgottenRating(rating) ? "answer_wrong" : "answer_correct");
-            evaluateAchievements({ silent: quietReward });
-        }, { scrollPolicy, viewportSnapshot });
+        }, { scrollPolicy, viewportSnapshot, commit: () => evaluateAchievements({ silent: quietReward }) });
     }
     function markN2Writing(cardId) {
         const card = findCard(cardId) || n2AllCards().find((item) => String(item.id) === String(cardId));
@@ -22058,12 +22168,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             state.progress.totalCorrect += 1;
             addReward(rating === "easy" ? (state.n1Meta?.rewards?.knowXp || 9) : (state.n1Meta?.rewards?.addToSrsXp || 7), 1, `n1_srs:${card.id}`, { silent: quietReward });
         }
-        renderStudyUpdate({ scrollPolicy, viewportSnapshot });
-        saveProgress();
-        scheduleStudySideEffects("N1 SRS post-render effects", () => {
+        commitStudyResult("N1 SRS post-render effects", () => {
             playUxSound(isForgottenRating(rating) ? "answer_wrong" : "answer_correct");
-            evaluateAchievements({ silent: quietReward });
-        }, { scrollPolicy, viewportSnapshot });
+        }, { scrollPolicy, viewportSnapshot, commit: () => evaluateAchievements({ silent: quietReward }) });
     }
     function markN1Writing(cardId) {
         const card = findCard(cardId) || n1AllCards().find((item) => String(item.id) === String(cardId));
@@ -25720,16 +25827,15 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         state.activeCardId = null;
         resetReadingCheck();
         trackReviewSessionComplete("card");
-        renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.TOP, viewportSnapshot });
-        saveProgress();
-        scheduleStudySideEffects("review card post-render effects", () => {
+        commitStudyResult("review card post-render effects", () => {
             stopKanjiAudio();
             playTone(answerTone);
+        }, { scrollPolicy: STUDY_SCROLL_POLICY.TOP, viewportSnapshot, commit: () => {
             syncEvaRelationshipFromProgress();
             checkLessonCompletion(card.lessonId);
             checkDailyGoal({ silent: true });
             evaluateAchievements();
-        }, { scrollPolicy: STUDY_SCROLL_POLICY.TOP, viewportSnapshot });
+        } });
     }
     function isRewardModalVisible() {
         return Boolean(state.rewardModal && state.route !== "review");
@@ -25775,13 +25881,12 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         clearReviewExerciseState();
         resetReadingCheck();
         trackReviewSessionComplete("kana");
-        renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.TOP, viewportSnapshot });
-        saveProgress();
-        scheduleStudySideEffects("kana review post-render effects", () => {
+        commitStudyResult("kana review post-render effects", () => {
             stopKanjiAudio();
             playTone(answerTone);
+        }, { scrollPolicy: STUDY_SCROLL_POLICY.TOP, viewportSnapshot, commit: () => {
             syncEvaRelationshipFromProgress();
-        }, { scrollPolicy: STUDY_SCROLL_POLICY.TOP, viewportSnapshot });
+        } });
     }
     function srsButtonLabels() {
         return lang() === "ru"
@@ -25874,6 +25979,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function textbookExerciseProgressHasUserActivity(progress) {
         if (!progress || typeof progress !== "object")
             return false;
+        if (progress.sourceKind === "daily-reader" && Number.isFinite(Date.parse(progress.readerEnrolledAt || "")))
+            return true;
         if (Number(progress.reviewCount || 0) > 0)
             return true;
         if (progress.lastReviewedAt || progress.lastRating)
@@ -27322,13 +27429,15 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 });
             });
         });
-        const exercises = [...items, ...jlptReadingMarkdownExercises()];
+        const exercises = [...items, ...jlptReadingMarkdownExercises(), ...dailyReaderExercises];
         readingExercisesCache = { sources, items: exercises };
         return exercises;
     }
     function findReadingExerciseById(exerciseId, level = "") {
         const normalizedId = String(exerciseId || "");
         const canonical = String(level || "").toUpperCase();
+        const readerExercise = dailyReaderById.get(normalizedId);
+        if (readerExercise) return readerExercise;
         const exercises = allReadingExercises();
         return exercises.find((exercise) => String(exercise.id || "") === normalizedId
             && (!canonical || String(exercise.level || "").toUpperCase() === canonical))
@@ -27416,6 +27525,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function readingProgressHasUserActivity(progress) {
         if (!progress || typeof progress !== "object")
             return false;
+        if (progress.sourceKind === "daily-reader" && Number.isFinite(Date.parse(progress.readerEnrolledAt || "")))
+            return true;
         if (Number(progress.reviewCount || 0) > 0)
             return true;
         if (progress.lastReviewedAt || progress.completedAt || progress.completed)
@@ -27437,7 +27548,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         state.progress.readingExercises ||= {};
         if (!Object.keys(state.progress.readingExercises).length)
             return false;
-        const exercisesById = new Map(allReadingExercises()
+        const savedIds = Object.keys(state.progress.readingExercises);
+        const pool = savedIds.some(id => !dailyReaderById.has(id)) ? allReadingExercises() : dailyReaderExercises;
+        const exercisesById = new Map(pool
             .filter((exercise) => !canonical || canonicalJlptLevel(exercise.level) === canonical)
             .map((exercise) => [String(exercise.id), exercise]));
         let changed = false;
@@ -27458,11 +27571,13 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function getDueReadingExerciseItems() {
         const now = Date.now();
-        if (!Object.values(state.progress.readingExercises || {}).some((progress) => isReviewProgressDue(progress, now)))
+        const dueEntries = Object.entries(state.progress.readingExercises || {}).filter(([, progress]) => isReviewProgressDue(progress, now));
+        if (!dueEntries.length)
             return [];
-        return allReadingExercises()
+        const pool = dueEntries.some(([id]) => !dailyReaderById.has(id)) ? allReadingExercises() : dailyReaderExercises;
+        return pool
             .map((exercise) => {
-            if (!isJlptReadingViewed(exercise.level))
+            if (exercise.sourceKind !== "daily-reader" && !isJlptReadingViewed(exercise.level))
                 return null;
             const stored = state.progress.readingExercises?.[String(exercise.id)] || null;
             if (!stored)
@@ -28392,7 +28507,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             fallback,
             requestId
         });
-        return ttsStarted ? Promise.resolve(true) : fallback();
+        return ttsStarted ? Promise.resolve(true) : (fallbackPromise || Promise.resolve(false));
     }
     function playPreparedKanjiAudio(card, options = {}) {
         const requestId = options.requestId || nextKanjiAudioRequest();
@@ -28431,8 +28546,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 activeKanjiAudio = null;
                 kanjiAudioOwner = "idle";
             }
-            if (!options.silent)
+            if (!options.silent) {
                 console.warn("Kanji audio playback was blocked or failed.", { id: card?.id, audio, error });
+                toast(lang() === "ru" ? "Озвучка недоступна для этой карточки." : "Audio unavailable for this card.");
+            }
             return false;
         });
     }
@@ -28465,6 +28582,26 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         }
         const text = directText || selected?.kana || firstReading(getKanjiSpeechText(card));
         let speechStarted = false;
+        let unavailableReported = false;
+        let fallbackAttempted = false;
+        const fallbackOrUnavailable = () => {
+            if (fallbackAttempted || !isCurrentKanjiAudioRequest(requestId)) return;
+            fallbackAttempted = true;
+            const recording = getKanjiAudioPath(card);
+            // Existing recordings contain only the romanized primary reading. Never
+            // substitute that reading for a different on/kun reading chosen by the user.
+            const recordedReadingMatches = recording && normalizeReadingRomaji(romanizeReadingKana(text)) === normalizeReadingRomaji(audioSlug(card?.romaji));
+            const unspecifiedReading = !directText && kind === "cycle";
+            if (fallback && recording && (recordedReadingMatches || unspecifiedReading)) {
+                void fallback().then(played => {
+                    if (played && !options.silent && isCurrentKanjiAudioRequest(requestId))
+                        toast(`${lang() === "ru" ? "Запись" : "Recording"}: ${audioSlug(card?.romaji)}`);
+                });
+            } else if (!options.silent && !unavailableReported && isCurrentKanjiAudioRequest(requestId)) {
+                unavailableReported = true;
+                toast(lang() === "ru" ? "Для этого чтения нет японского голоса или записи." : "No Japanese voice or matching recording for this reading.");
+            }
+        };
         const spoken = speakJapaneseReading(text, {
             onStart: () => {
                 if (!isCurrentKanjiAudioRequest(requestId) || kanjiAudioOwner === "audio") {
@@ -28474,6 +28611,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 speechStarted = true;
                 kanjiAudioOwner = "tts";
                 stopPreparedKanjiAudio();
+                if (!options.silent) {
+                    const label = options.label || (selected ? kanjiTtsKindLabel(selected) : "TTS");
+                    toast(`${card?.kanji || ""} ${label}: ${text}`.trim());
+                }
             },
             onEnd: () => {
                 if (isCurrentKanjiAudioRequest(requestId) && kanjiAudioOwner === "tts")
@@ -28484,12 +28625,12 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                     return;
                 if (!options.silent)
                     console.warn("System kanji TTS failed; trying prepared audio fallback.", { id: card?.id, error });
-                void fallback?.();
+                fallbackOrUnavailable();
             }
         });
         if (!spoken) {
             if (isCurrentKanjiAudioRequest(requestId))
-                void fallback?.();
+                fallbackOrUnavailable();
             if (!fallback && isCurrentKanjiAudioRequest(requestId))
                 kanjiAudioOwner = "idle";
             if (!fallback && !options.silent)
@@ -28498,9 +28639,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         }
         if (!isCurrentKanjiAudioRequest(requestId))
             return false;
-        const label = options.label || (selected ? kanjiTtsKindLabel(selected) : "TTS");
-        if (!options.silent)
-            toast(`${card?.kanji || ""} ${label}: ${text}`.trim());
         return true;
     }
     function playAudioPlaceholder(url, label) {
@@ -28805,7 +28943,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function openJlptLessonStart(level, preferredLessonId = "") {
         const canonical = canonicalJlptLevel(level);
-        if (!canonical || !jlptLessonByLevel(canonical))
+        if (!canonical)
             return;
         if (!isTextbookUnlocked(canonical)) {
             state.activeTextbookLevel = canonical;

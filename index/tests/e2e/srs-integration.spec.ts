@@ -53,7 +53,9 @@ test("150 valid due cards stay a four-card session; answers are fast and next ba
   }
   await expect(page.locator(".review-complete-card")).toBeVisible();
   await expect(page.locator("#app .study-card")).toHaveCount(0);
+  await page.locator('#headerSettings summary').click();
   await page.locator('[data-action="theme"]').first().click();
+  await page.locator('#headerSettings summary').click();
   await expect(page.locator(".review-complete-card")).toBeVisible();
   await page.locator('[data-action="review-next-batch"]').click();
   await expect(review).toHaveAttribute("data-review-session-size", "4");
@@ -226,7 +228,7 @@ test("Home updates when a stored card becomes due without reload or opening Revi
   await page.goto("./#home");
   await expect(page.locator(".home-shell")).toBeVisible();
   await page.clock.fastForward(61_000);
-  await expect(page.locator('[data-tour="home-review"]')).toHaveText("Повторить: 1");
+  await expect(page.locator('[data-tour="home-review"]')).toContainText("Повторить: 1");
   await page.locator('[data-tour="home-review"]').click();
   await page.locator('[data-action="show-answer"]').click();
   await page.locator('[data-action="rate"][data-rating="remember"]').click();
@@ -285,4 +287,43 @@ test("reading cloze advances once and preserves history after repeated Check and
   await expect(page.locator(".review-complete-card")).toBeVisible();
   await expect(page.locator("[data-review-total-due]")).toHaveAttribute("data-review-total-due", "0");
   expect((await saved(page)).xp).toBe(afterAnswer.xp);
+});
+
+// Simulate a busy browser whose idle callbacks never run while the learner advances.
+test("accepted answer persists SRS and earned rewards before Next even without idle callbacks", async ({ page }) => {
+  const id = "n5-lesson-1-meaning-0";
+  await seed(page, { xp: 0, moonFragments: 0,
+    n5Course: { viewedLessons: { "n5-lesson-1": dueAt },
+    exerciseSrs: { [id]: { ...existing, lessonId: "n5-lesson-1", exerciseId: id, level: "N5" } } } });
+  await page.goto("./#review");
+  const exercise = page.locator("[data-review-exercise-id]");
+  await expect(exercise).toBeVisible();
+  const original = await saved(page);
+  expect(original.n5Course.exerciseSrs[id].reviewCount).toBe(existing.reviewCount);
+  await page.evaluate(() => {
+    let id = 1000000;
+    window.requestIdleCallback = () => ++id;
+    window.cancelIdleCallback = () => {};
+  });
+  await exercise.locator('[data-action="n5-answer"]').first().click();
+  const next = page.locator('[data-action="review-exercise-next"]');
+  await expect(next).toBeVisible();
+  const before = await saved(page);
+  console.log("SRS durable answer snapshot", JSON.stringify({xp:before.xp, reviewCount:before.n5Course.exerciseSrs[id].reviewCount, transactions:before.transactions}));
+  expect(before.n5Course.exerciseSrs[id].reviewCount).toBe(existing.reviewCount + 1);
+  expect(before.achievements.first_day).toBeTruthy();
+  expect(before.transactions.filter((tx: any) => tx.reason === "achievement:first_day")).toHaveLength(1);
+  expect(before.xp).toBeGreaterThanOrEqual(20);
+  await next.click();
+  await expect(page.locator(".review-complete-card")).toBeVisible();
+  const after = await saved(page);
+  expect(after.n5Course.exerciseSrs[id]).toEqual(before.n5Course.exerciseSrs[id]);
+  expect(after.xp).toBe(before.xp);
+  expect(after.moonFragments).toBe(before.moonFragments);
+  await page.reload();
+  await expect(page.locator("[data-review-total-due]")).toHaveAttribute("data-review-total-due", "0");
+  await expect(page.locator("[data-review-exercise-id]")).toHaveCount(0);
+  const reloaded = await saved(page);
+  expect(reloaded.n5Course.exerciseSrs[id]).toEqual(before.n5Course.exerciseSrs[id]);
+  expect(reloaded.xp).toBe(before.xp);
 });

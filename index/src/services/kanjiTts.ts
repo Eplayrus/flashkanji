@@ -70,6 +70,8 @@ export function pickKanjiSpeechItem(items: KanjiSpeechItem[], cursor = -1, prefe
   return { item: available[nextCursor], cursor: nextCursor };
 }
 
+const speechRequest = new WeakMap<SpeechSynthesis, number>();
+
 export function speakJapaneseReading(text: string, options: {
   rate?: number;
   synth?: SpeechSynthesis;
@@ -77,6 +79,7 @@ export function speakJapaneseReading(text: string, options: {
   onStart?: () => void;
   onEnd?: () => void;
   onError?: (error: unknown) => void;
+  startTimeoutMs?: number;
 } = {}): boolean {
   const trimmed = String(text || "").trim();
   const browserWindow = typeof window !== "undefined" ? window : undefined;
@@ -84,19 +87,57 @@ export function speakJapaneseReading(text: string, options: {
   const Utterance = options.Utterance || browserWindow?.SpeechSynthesisUtterance;
   if (!trimmed || !synth || !Utterance)
     return false;
-  synth.cancel();
-  const utterance = new Utterance(trimmed);
-  utterance.lang = "ja-JP";
-  utterance.rate = options.rate ?? 0.92;
-  utterance.voice = japaneseVoice(synth);
-  utterance.onstart = () => options.onStart?.();
-  utterance.onend = () => options.onEnd?.();
-  utterance.onerror = (error) => options.onError?.(error);
+  const id = (speechRequest.get(synth) || 0) + 1;
+  speechRequest.set(synth, id);
+  const isCurrent = () => speechRequest.get(synth) === id;
+  let timeout: ReturnType<typeof setTimeout> | null = null;
+  let finished = false;
+  let started = false;
+  const clearStartup = () => {
+    if (timeout !== null) clearTimeout(timeout);
+    timeout = null;
+  };
+  const error = (reason: unknown) => {
+    clearStartup();
+    if (finished || !isCurrent()) return;
+    finished = true;
+    options.onError?.(reason);
+  };
   try {
+    synth.cancel();
+    const voice = japaneseVoice(synth);
+    if (!voice) {
+      error(new Error("Japanese voice unavailable"));
+      return false;
+    }
+    const utterance = new Utterance(trimmed);
+    utterance.lang = "ja-JP";
+    utterance.rate = options.rate ?? 0.92;
+    utterance.voice = voice;
+    utterance.onstart = () => {
+      clearStartup();
+      if (finished || !isCurrent()) return;
+      started = true;
+      options.onStart?.();
+    };
+    utterance.onend = () => {
+      clearStartup();
+      if (finished || !isCurrent()) return;
+      finished = true;
+      options.onEnd?.();
+    };
+    utterance.onerror = error;
     synth.speak(utterance);
+    if (!finished && !started) timeout = setTimeout(() => {
+      if (!isCurrent() || finished || started) return;
+      // Some browser engines acknowledge speak() but never start playback.
+      error(new Error("Japanese speech did not start"));
+      // Only cancel this specific request; a new request must not be interrupted.
+      if (isCurrent()) synth.cancel();
+    }, options.startTimeoutMs ?? 1600);
     return true;
-  } catch (error) {
-    options.onError?.(error);
+  } catch (reason) {
+    error(reason);
     return false;
   }
 }

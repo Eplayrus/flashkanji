@@ -30,6 +30,7 @@ test("kana courses appear in textbooks and load lazily inside the app shell", as
 
 test("home treats kana as first-class learning content and kana lesson uses one study card", async ({ page }) => {
   await page.goto("./#home");
+  await page.locator('[data-action="home-panel-toggle"][data-panel="tools"]').click();
   await expect(page.locator('[data-section="home-kana-courses"]')).toBeVisible();
   await expect(page.locator('[data-kana-course="hiragana"]')).toContainText("Хирагана");
   await expect(page.locator('[data-kana-course="katakana"]')).toContainText("Катакана");
@@ -80,6 +81,7 @@ test("home treats kana as first-class learning content and kana lesson uses one 
   await page.reload();
 
   await page.goto("./#home");
+  await page.locator('[data-action="home-panel-toggle"][data-panel="tools"]').click();
   await expect(page.locator('[data-kana-course="hiragana"]')).toContainText(/Продолжить|Continue/);
   await expect(page.locator('[data-kana-course="hiragana"]')).toContainText(/1 к повторению|1 due/);
 

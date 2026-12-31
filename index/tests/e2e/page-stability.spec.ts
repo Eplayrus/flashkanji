@@ -38,6 +38,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await page.addInitScript(() => localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true"));
     await page.goto("./#home");
     await expect(page.locator("#app .home-hero-card")).toBeVisible();
+    await page.locator('[data-action="home-panel-toggle"][data-panel="tools"]').click();
     await expect(page.locator('#app [data-action="eva-autonomy-next"]').first()).toBeVisible();
     const home = await measureRemountOpacity(page, '#app [data-action="eva-autonomy-next"]');
     expect(home.remounts).toBeGreaterThan(0);

@@ -69,7 +69,7 @@ describe("kanji TTS helpers", () => {
       speak: vi.fn(() => {
         throw new Error("blocked");
       }),
-      getVoices: () => []
+      getVoices: () => [{ lang: "ja-JP", name: "Japanese" } as SpeechSynthesisVoice]
     } as unknown as SpeechSynthesis;
     class Utterance {
       text: string;
@@ -85,5 +85,35 @@ describe("kanji TTS helpers", () => {
     }
     expect(speakJapaneseReading("にち", { synth, Utterance: Utterance as unknown as typeof SpeechSynthesisUtterance, onError })).toBe(false);
     expect(onError).toHaveBeenCalledOnce();
+  });
+  it("does not use a wrong-language voice when Japanese is missing", () => {
+    const onError = vi.fn();
+    const speak = vi.fn();
+    const synth = { cancel: vi.fn(), speak, getVoices: () => [{lang:"en-US"}] } as unknown as SpeechSynthesis;
+    class Utterance { constructor(public text: string) {} }
+    expect(speakJapaneseReading("ほん", { synth, Utterance: Utterance as unknown as typeof SpeechSynthesisUtterance, onError })).toBe(false);
+    expect(speak).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledOnce();
+  });
+
+  it("falls back on silent browser failure and ignores stale watchdogs", () => {
+    vi.useFakeTimers();
+    try {
+      const speak = vi.fn();
+      const cancel = vi.fn();
+      const synth = { cancel, speak, getVoices: () => [{lang:"ja-JP"}] } as unknown as SpeechSynthesis;
+      class Utterance { constructor(public text: string) {} }
+      const Ctor = Utterance as unknown as typeof SpeechSynthesisUtterance;
+      const stale = vi.fn(), current = vi.fn();
+      expect(speakJapaneseReading("ほん", { synth, Utterance: Ctor, onError: stale, startTimeoutMs: 200 })).toBe(true);
+      vi.advanceTimersByTime(100);
+      expect(speakJapaneseReading("えき", { synth, Utterance: Ctor, onError: current, startTimeoutMs: 200 })).toBe(true);
+      vi.advanceTimersByTime(100);
+      expect(stale).not.toHaveBeenCalled();
+      expect(cancel).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(100);
+      expect(current).toHaveBeenCalledOnce();
+      expect(cancel).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
   });
 });
