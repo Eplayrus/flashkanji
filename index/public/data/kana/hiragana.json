@@ -14,7 +14,9 @@
     "page_count": 66,
     "revision": "август 2026",
     "publisher": "Flash Kanji",
-    "site": "flashkanji.space"
+    "site": "flashkanji.space",
+    "revision_en": "August 2026",
+    "pdf_label_en": "Original PDF (Russian edition)"
   },
   "stats": {
     "base_character_count": 46,
@@ -373,6 +375,120 @@
       "урока старайтесь читать знак сразу, без внутреннего перевода в",
       "латиницу.",
       "6"
+    ],
+    "title_en": "Reference before you begin",
+    "body_en": [
+      "Reference before you begin",
+      "Section goal",
+      "See the whole system and understand exactly what counts as a mora.",
+      "Complete basic hiragana chart",
+      "a",
+      "i",
+      "u",
+      "e",
+      "o",
+      "vowels",
+      "あ a",
+      "い i",
+      "う u",
+      "え e",
+      "お o",
+      "k",
+      "か ka",
+      "き ki",
+      "く ku",
+      "け ke",
+      "こ ko",
+      "s",
+      "さ sa",
+      "し shi",
+      "す su",
+      "せ se",
+      "そ so",
+      "t",
+      "た ta",
+      "ち chi",
+      "つ tsu",
+      "て te",
+      "と to",
+      "n",
+      "な na",
+      "に ni",
+      "ぬ nu",
+      "ね ne",
+      "の no",
+      "h",
+      "は ha",
+      "ひ hi",
+      "ふ fu",
+      "へ he",
+      "ほ ho",
+      "m",
+      "ま ma",
+      "み mi",
+      "む mu",
+      "め me",
+      "も mo",
+      "y",
+      "や ya",
+      "-",
+      "ゆ yu",
+      "-",
+      "よ yo",
+      "r",
+      "ら ra",
+      "り ri",
+      "る ru",
+      "れ re",
+      "ろ ro",
+      "w",
+      "わ wa",
+      "-",
+      "-",
+      "-",
+      "を o",
+      "n",
+      "ん n",
+      "What you need to learn",
+      "Modern basic hiragana has forty-six characters. ゐ and ゑ occur in old",
+      "texts and names, but are not part of the modern basic set. Small ゃ, ゅ, ょ, and っ",
+      "are studied separately because they change mora structure.",
+      "5",
+      "How Japanese rhythm works",
+      "Rather than syllables, count morae: short, equal units of",
+      "time. An ordinary character usually occupies one mora. ん occupies one",
+      "mora. Small っ also occupies one mora. The combination きゃ occupies",
+      "one mora because small ゃ belongs to the same sound unit.",
+      "Word",
+      "Segmentation",
+      "Number",
+      "Comment",
+      "ねこ",
+      "ね・こ",
+      "2",
+      "two ordinary characters",
+      "にほん",
+      "に・ほ・ん",
+      "3",
+      "ん is counted separately",
+      "きって",
+      "き・っ・て",
+      "3",
+      "っ creates a pause",
+      "きょう",
+      "きょ・う",
+      "2",
+      "きょ is one mora, う lengthens it",
+      "がっこう",
+      "が・っ・こ・う",
+      "4",
+      "a pause and a long vowel",
+      "Romaji is only a temporary aid",
+      "The textbook uses the practical forms shi, chi, tsu, fu, ji. Long",
+      "vowels are written doubled in the exercises: oo, uu, ee. After the fifth",
+      "lesson, try reading characters directly, without mentally converting them to",
+      "roman letters.",
+      "6"
     ]
   },
   "lessons": [
@@ -520,7 +636,9 @@
               ],
               "solution": "au"
             }
-          ]
+          ],
+          "label_en": "Lesson 1.A",
+          "instruction_en": "Read and write in romaji. Say the word aloud first."
         },
         {
           "id": "lesson-1-b",
@@ -533,7 +651,8 @@
               "accepted_answers": [
                 "あい"
               ],
-              "solution": "あい"
+              "solution": "あい",
+              "prompt_en": "ai (love) - __________________"
             },
             {
               "number": "2",
@@ -541,7 +660,8 @@
               "accepted_answers": [
                 "あお"
               ],
-              "solution": "あお"
+              "solution": "あお",
+              "prompt_en": "ao (blue) - __________________"
             },
             {
               "number": "3",
@@ -549,7 +669,8 @@
               "accepted_answers": [
                 "いえ"
               ],
-              "solution": "いえ"
+              "solution": "いえ",
+              "prompt_en": "ie (house) - __________________"
             },
             {
               "number": "4",
@@ -557,7 +678,8 @@
               "accepted_answers": [
                 "うえ"
               ],
-              "solution": "うえ"
+              "solution": "うえ",
+              "prompt_en": "ue (above) - __________________"
             },
             {
               "number": "5",
@@ -565,7 +687,8 @@
               "accepted_answers": [
                 "え"
               ],
-              "solution": "え"
+              "solution": "え",
+              "prompt_en": "e (picture) - __________________"
             },
             {
               "number": "6",
@@ -573,9 +696,12 @@
               "accepted_answers": [
                 "あう"
               ],
-              "solution": "あう"
+              "solution": "あう",
+              "prompt_en": "au (to meet) - __________________"
             }
-          ]
+          ],
+          "label_en": "Lesson 1.B",
+          "instruction_en": "Write the word in hiragana."
         },
         {
           "id": "lesson-1-c",
@@ -588,7 +714,8 @@
               "accepted_answers": [
                 "い"
               ],
-              "solution": "い"
+              "solution": "い",
+              "prompt_en": "あ□ - love; insert one character."
             },
             {
               "number": "2",
@@ -596,7 +723,8 @@
               "accepted_answers": [
                 "お"
               ],
-              "solution": "お"
+              "solution": "お",
+              "prompt_en": "あ□ - blue; insert one character."
             },
             {
               "number": "3",
@@ -604,7 +732,8 @@
               "accepted_answers": [
                 "え"
               ],
-              "solution": "え"
+              "solution": "え",
+              "prompt_en": "い□ - house; insert one character."
             },
             {
               "number": "4",
@@ -612,7 +741,8 @@
               "accepted_answers": [
                 "え"
               ],
-              "solution": "え"
+              "solution": "え",
+              "prompt_en": "う□ - above; insert one character."
             },
             {
               "number": "5",
@@ -620,9 +750,12 @@
               "accepted_answers": [
                 "え"
               ],
-              "solution": "え"
+              "solution": "え",
+              "prompt_en": "□ - picture; insert one character."
             }
-          ]
+          ],
+          "label_en": "Lesson 1.C",
+          "instruction_en": "Insert the missing character."
         },
         {
           "id": "lesson-1-d",
@@ -673,13 +806,70 @@
               ],
               "solution": "え"
             }
-          ]
+          ],
+          "label_en": "Lesson 1.D",
+          "instruction_en": "Separate the word into morae with dots."
         }
       ],
       "writing": {
         "mode": "manual",
-        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка."
-      }
+        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка.",
+        "prompt_en": "Write each new character by hand at least three times. In the web version, mark the task complete; handwriting is not graded automatically."
+      },
+      "title_en": "The five vowels",
+      "body_en": [
+        "Section goal",
+        "Learn the five basic vowels and start reading without phonetic",
+        "transcription.",
+        "Lesson characters",
+        "Character",
+        "Reading",
+        "Strokes",
+        "あ",
+        "a",
+        "3",
+        "い",
+        "i",
+        "2",
+        "う",
+        "u",
+        "2",
+        "え",
+        "e",
+        "2",
+        "お",
+        "o",
+        "3",
+        "Pronunciation",
+        "Roman letters are only rough pronunciation guides. Pronounce あ, い, え, and お briefly and evenly, without",
+        "noticeable changes in vowel quality. For う, use less lip rounding than English u. Do not add a",
+        "y sound before え or lengthen vowels unnecessarily.",
+        "Common mistake",
+        "Printed あ looks more complex than its handwritten form. い has two separate strokes. In う the short",
+        "upper stroke is not joined to the lower one.",
+        "Words to read",
+        "Hiragana",
+        "Romaji",
+        "Meaning",
+        "あい",
+        "ai",
+        "love",
+        "あお",
+        "ao",
+        "blue",
+        "いえ",
+        "ie",
+        "house",
+        "うえ",
+        "ue",
+        "above",
+        "え",
+        "e",
+        "picture",
+        "あう",
+        "au",
+        "to meet"
+      ]
     },
     {
       "id": "lesson-2",
@@ -882,7 +1072,9 @@
               ],
               "solution": "soko"
             }
-          ]
+          ],
+          "label_en": "Lesson 2.A",
+          "instruction_en": "Read and write in romaji. Say the word aloud first."
         },
         {
           "id": "lesson-2-b",
@@ -895,7 +1087,8 @@
               "accepted_answers": [
                 "すし"
               ],
-              "solution": "すし"
+              "solution": "すし",
+              "prompt_en": "sushi (sushi) - __________________"
             },
             {
               "number": "2",
@@ -903,7 +1096,8 @@
               "accepted_answers": [
                 "そこ"
               ],
-              "solution": "そこ"
+              "solution": "そこ",
+              "prompt_en": "soko (there, near the listener) - __________________"
             },
             {
               "number": "3",
@@ -911,7 +1105,8 @@
               "accepted_answers": [
                 "さけ"
               ],
-              "solution": "さけ"
+              "solution": "さけ",
+              "prompt_en": "sake (sake; rice-based alcoholic beverage) - __________________"
             },
             {
               "number": "4",
@@ -919,7 +1114,8 @@
               "accepted_answers": [
                 "せかい"
               ],
-              "solution": "せかい"
+              "solution": "せかい",
+              "prompt_en": "sekai (world) - __________________"
             },
             {
               "number": "5",
@@ -927,7 +1123,8 @@
               "accepted_answers": [
                 "おかし"
               ],
-              "solution": "おかし"
+              "solution": "おかし",
+              "prompt_en": "okashi (sweets) - __________________"
             },
             {
               "number": "6",
@@ -935,9 +1132,12 @@
               "accepted_answers": [
                 "すき"
               ],
-              "solution": "すき"
+              "solution": "すき",
+              "prompt_en": "suki (favorite; to like in the pattern …が すき) - __________________"
             }
-          ]
+          ],
+          "label_en": "Lesson 2.B",
+          "instruction_en": "Write the word in hiragana."
         },
         {
           "id": "lesson-2-c",
@@ -950,7 +1150,8 @@
               "accepted_answers": [
                 "さ"
               ],
-              "solution": "さ"
+              "solution": "さ",
+              "prompt_en": "あ□ - morning; insert one character."
             },
             {
               "number": "2",
@@ -958,7 +1159,8 @@
               "accepted_answers": [
                 "す"
               ],
-              "solution": "す"
+              "solution": "す",
+              "prompt_en": "い□ - chair; insert one character."
             },
             {
               "number": "3",
@@ -966,7 +1168,8 @@
               "accepted_answers": [
                 "お"
               ],
-              "solution": "お"
+              "solution": "お",
+              "prompt_en": "か□ - face; insert one character."
             },
             {
               "number": "4",
@@ -974,7 +1177,8 @@
               "accepted_answers": [
                 "さ"
               ],
-              "solution": "さ"
+              "solution": "さ",
+              "prompt_en": "か□ - umbrella; insert one character."
             },
             {
               "number": "5",
@@ -982,9 +1186,12 @@
               "accepted_answers": [
                 "し"
               ],
-              "solution": "し"
+              "solution": "し",
+              "prompt_en": "す□ - sushi; insert one character."
             }
-          ]
+          ],
+          "label_en": "Lesson 2.C",
+          "instruction_en": "Insert the missing character."
         },
         {
           "id": "lesson-2-d",
@@ -1034,15 +1241,104 @@
                 "す・し",
                 "すし"
               ],
-              "solution": "す・し"
+              "solution": "す・し",
+              "prompt_en": "すし - __________________ [Additional review notes transcribed from the source PDF:] Mastery check: I recognize the K and S rows, pronounce し as shi rather than a hard sh, and preserve each mora. Check yourself: Read without romaji: すし. Return tomorrow: Close the chart and review only the characters or words that took more than two seconds to read today."
             }
-          ]
+          ],
+          "label_en": "Lesson 2.D",
+          "instruction_en": "Separate the word into morae with dots."
         }
       ],
       "writing": {
         "mode": "manual",
-        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка."
-      }
+        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка.",
+        "prompt_en": "Write each new character by hand at least three times. In the web version, mark the task complete; handwriting is not graded automatically."
+      },
+      "title_en": "The K and S rows",
+      "body_en": [
+        "Section goal",
+        "Add ten characters and start reading short nouns and",
+        "adjectives.",
+        "Lesson characters",
+        "Character",
+        "Reading",
+        "Strokes",
+        "Character",
+        "Reading",
+        "Strokes",
+        "か",
+        "ka",
+        "3",
+        "さ",
+        "sa",
+        "3",
+        "き",
+        "ki",
+        "4",
+        "し",
+        "shi",
+        "1",
+        "く",
+        "ku",
+        "1",
+        "す",
+        "su",
+        "2",
+        "け",
+        "ke",
+        "3",
+        "せ",
+        "se",
+        "3",
+        "こ",
+        "ko",
+        "2",
+        "そ",
+        "so",
+        "1",
+        "Pronunciation",
+        "The K row is pronounced regularly. In the S row, し is an exception: write shi in romaji; its sound is closer to",
+        "a soft fricative than a hard sh. In す, the vowel u may become devoiced in fast speech,",
+        "but the character and mora remain.",
+        "Common mistake",
+        "Do not confuse さ and き: き has more intersections. こ consists of two horizontal strokes, while い has",
+        "two slanted strokes.",
+        "10",
+        "Words to read",
+        "Hiragana",
+        "Romaji",
+        "Meaning",
+        "あさ",
+        "asa",
+        "morning",
+        "いす",
+        "isu",
+        "chair",
+        "かお",
+        "kao",
+        "face",
+        "かさ",
+        "kasa",
+        "umbrella",
+        "すし",
+        "sushi",
+        "sushi",
+        "そこ",
+        "soko",
+        "there, near the listener",
+        "さけ",
+        "sake",
+        "sake; rice-based alcoholic beverage",
+        "せかい",
+        "sekai",
+        "world",
+        "おかし",
+        "okashi",
+        "sweets",
+        "すき",
+        "suki",
+        "favorite; to like in the pattern …が すき"
+      ]
     },
     {
       "id": "lesson-3",
@@ -1244,7 +1540,9 @@
               ],
               "solution": "natsu"
             }
-          ]
+          ],
+          "label_en": "Lesson 3.A",
+          "instruction_en": "Read and write in romaji. Say the word aloud first."
         },
         {
           "id": "lesson-3-b",
@@ -1257,7 +1555,8 @@
               "accepted_answers": [
                 "て"
               ],
-              "solution": "て"
+              "solution": "て",
+              "prompt_en": "te (hand) - __________________"
             },
             {
               "number": "2",
@@ -1265,7 +1564,8 @@
               "accepted_answers": [
                 "なつ"
               ],
-              "solution": "なつ"
+              "solution": "なつ",
+              "prompt_en": "natsu (summer) - __________________"
             },
             {
               "number": "3",
@@ -1273,7 +1573,8 @@
               "accepted_answers": [
                 "にく"
               ],
-              "solution": "にく"
+              "solution": "にく",
+              "prompt_en": "niku (meat) - __________________"
             },
             {
               "number": "4",
@@ -1281,7 +1582,8 @@
               "accepted_answers": [
                 "した"
               ],
-              "solution": "した"
+              "solution": "した",
+              "prompt_en": "shita (under; below (location)) - __________________"
             },
             {
               "number": "5",
@@ -1289,7 +1591,8 @@
               "accepted_answers": [
                 "ちかい"
               ],
-              "solution": "ちかい"
+              "solution": "ちかい",
+              "prompt_en": "chikai (near; close) - __________________"
             },
             {
               "number": "6",
@@ -1297,9 +1600,12 @@
               "accepted_answers": [
                 "おなか"
               ],
-              "solution": "おなか"
+              "solution": "おなか",
+              "prompt_en": "onaka (stomach) - __________________"
             }
-          ]
+          ],
+          "label_en": "Lesson 3.B",
+          "instruction_en": "Write the word in hiragana."
         },
         {
           "id": "lesson-3-c",
@@ -1312,7 +1618,8 @@
               "accepted_answers": [
                 "こ"
               ],
-              "solution": "こ"
+              "solution": "こ",
+              "prompt_en": "ね□ - cat; insert one character."
             },
             {
               "number": "2",
@@ -1320,7 +1627,8 @@
               "accepted_answers": [
                 "ぬ"
               ],
-              "solution": "ぬ"
+              "solution": "ぬ",
+              "prompt_en": "い□ - dog; insert one character."
             },
             {
               "number": "3",
@@ -1328,7 +1636,8 @@
               "accepted_answers": [
                 "こ"
               ],
-              "solution": "こ"
+              "solution": "こ",
+              "prompt_en": "た□ - octopus; insert one character."
             },
             {
               "number": "4",
@@ -1336,7 +1645,8 @@
               "accepted_answers": [
                 "き"
               ],
-              "solution": "き"
+              "solution": "き",
+              "prompt_en": "つ□ - moon; insert one character."
             },
             {
               "number": "5",
@@ -1344,9 +1654,12 @@
               "accepted_answers": [
                 "て"
               ],
-              "solution": "て"
+              "solution": "て",
+              "prompt_en": "□ - hand; insert one character."
             }
-          ]
+          ],
+          "label_en": "Lesson 3.C",
+          "instruction_en": "Insert the missing character."
         },
         {
           "id": "lesson-3-d",
@@ -1395,15 +1708,103 @@
               "accepted_answers": [
                 "て"
               ],
-              "solution": "て"
+              "solution": "て",
+              "prompt_en": "て - __________________ [Additional review notes transcribed from the source PDF:] Mastery check: I recognize the T and N rows, distinguish し and つ, and read chi and tsu. Check yourself: How many morae are in つき? Return tomorrow: Close the chart and review only the characters or words that took more than two seconds to read today."
             }
-          ]
+          ],
+          "label_en": "Lesson 3.D",
+          "instruction_en": "Separate the word into morae with dots."
         }
       ],
       "writing": {
         "mode": "manual",
-        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка."
-      }
+        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка.",
+        "prompt_en": "Write each new character by hand at least three times. In the web version, mark the task complete; handwriting is not graded automatically."
+      },
+      "title_en": "The T and N rows",
+      "body_en": [
+        "Section goal",
+        "Master ten new characters and the special readings chi and tsu.",
+        "Lesson characters",
+        "Character",
+        "Reading",
+        "Strokes",
+        "Character",
+        "Reading",
+        "Strokes",
+        "た",
+        "ta",
+        "4",
+        "な",
+        "na",
+        "4",
+        "ち",
+        "chi",
+        "2",
+        "に",
+        "ni",
+        "3",
+        "つ",
+        "tsu",
+        "1",
+        "ぬ",
+        "nu",
+        "2",
+        "て",
+        "te",
+        "1",
+        "ね",
+        "ne",
+        "2",
+        "と",
+        "to",
+        "2",
+        "の",
+        "no",
+        "1",
+        "Pronunciation",
+        "Three T-row forms require attention: ち = chi, つ = tsu, て = te. The consonant in ち is softer than the usual",
+        "ch, without a strong release. つ begins with ts, not plain su. The N row",
+        "has regular readings.",
+        "Common mistake",
+        "つ and し differ in stroke direction and orientation. ぬ, ね, and め look similar: ぬ has",
+        "a loop and tail, ね begins with a separate vertical stroke, and め has no tail.",
+        "14",
+        "Words to read",
+        "Hiragana",
+        "Romaji",
+        "Meaning",
+        "ねこ",
+        "neko",
+        "cat",
+        "いぬ",
+        "inu",
+        "dog",
+        "たこ",
+        "tako",
+        "octopus",
+        "つき",
+        "tsuki",
+        "moon",
+        "て",
+        "te",
+        "hand",
+        "なつ",
+        "natsu",
+        "summer",
+        "にく",
+        "niku",
+        "meat",
+        "した",
+        "shita",
+        "under; below (location)",
+        "ちかい",
+        "chikai",
+        "near; close",
+        "おなか",
+        "onaka",
+        "stomach"
+      ]
     },
     {
       "id": "lesson-4",
@@ -1605,7 +2006,9 @@
               ],
               "solution": "mushi"
             }
-          ]
+          ],
+          "label_en": "Lesson 4.A",
+          "instruction_en": "Read and write in romaji. Say the word aloud first."
         },
         {
           "id": "lesson-4-b",
@@ -1618,7 +2021,8 @@
               "accepted_answers": [
                 "みみ"
               ],
-              "solution": "みみ"
+              "solution": "みみ",
+              "prompt_en": "mimi (ear) - __________________"
             },
             {
               "number": "2",
@@ -1626,7 +2030,8 @@
               "accepted_answers": [
                 "むし"
               ],
-              "solution": "むし"
+              "solution": "むし",
+              "prompt_en": "mushi (insect) - __________________"
             },
             {
               "number": "3",
@@ -1634,7 +2039,8 @@
               "accepted_answers": [
                 "あめ"
               ],
-              "solution": "あめ"
+              "solution": "あめ",
+              "prompt_en": "ame (rain) - __________________"
             },
             {
               "number": "4",
@@ -1642,7 +2048,8 @@
               "accepted_answers": [
                 "もも"
               ],
-              "solution": "もも"
+              "solution": "もも",
+              "prompt_en": "momo (peach) - __________________"
             },
             {
               "number": "5",
@@ -1650,7 +2057,8 @@
               "accepted_answers": [
                 "うみ"
               ],
-              "solution": "うみ"
+              "solution": "うみ",
+              "prompt_en": "umi (sea) - __________________"
             },
             {
               "number": "6",
@@ -1658,9 +2066,12 @@
               "accepted_answers": [
                 "はこ"
               ],
-              "solution": "はこ"
+              "solution": "はこ",
+              "prompt_en": "hako (box) - __________________"
             }
-          ]
+          ],
+          "label_en": "Lesson 4.B",
+          "instruction_en": "Write the word in hiragana."
         },
         {
           "id": "lesson-4-c",
@@ -1673,7 +2084,8 @@
               "accepted_answers": [
                 "な"
               ],
-              "solution": "な"
+              "solution": "な",
+              "prompt_en": "は□ - flower; insert one character."
             },
             {
               "number": "2",
@@ -1681,7 +2093,8 @@
               "accepted_answers": [
                 "と"
               ],
-              "solution": "と"
+              "solution": "と",
+              "prompt_en": "ひ□ - person; insert one character."
             },
             {
               "number": "3",
@@ -1689,7 +2102,8 @@
               "accepted_answers": [
                 "ね"
               ],
-              "solution": "ね"
+              "solution": "ね",
+              "prompt_en": "ふ□ - ship; insert one character."
             },
             {
               "number": "4",
@@ -1697,7 +2111,8 @@
               "accepted_answers": [
                 "し"
               ],
-              "solution": "し"
+              "solution": "し",
+              "prompt_en": "ほ□ - star; insert one character."
             },
             {
               "number": "5",
@@ -1705,9 +2120,12 @@
               "accepted_answers": [
                 "み"
               ],
-              "solution": "み"
+              "solution": "み",
+              "prompt_en": "み□ - ear; insert one character."
             }
-          ]
+          ],
+          "label_en": "Lesson 4.C",
+          "instruction_en": "Insert the missing character."
         },
         {
           "id": "lesson-4-d",
@@ -1757,15 +2175,103 @@
                 "み・み",
                 "みみ"
               ],
-              "solution": "み・み"
+              "solution": "み・み",
+              "prompt_en": "みみ - __________________ [Additional review notes transcribed from the source PDF:] Mastery check: I recognize the H and M rows and pronounce ふ without contact between the lips and teeth. Check yourself: Which character differs from は by an additional horizontal stroke? Return tomorrow: Close the chart and review only the characters or words that took more than two seconds to read today."
             }
-          ]
+          ],
+          "label_en": "Lesson 4.D",
+          "instruction_en": "Separate the word into morae with dots."
         }
       ],
       "writing": {
         "mode": "manual",
-        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка."
-      }
+        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка.",
+        "prompt_en": "Write each new character by hand at least three times. In the web version, mark the task complete; handwriting is not graded automatically."
+      },
+      "title_en": "The H and M rows",
+      "body_en": [
+        "Section goal",
+        "Learn ten more characters and practice the Japanese sound fu.",
+        "Lesson characters",
+        "Character",
+        "Reading",
+        "Strokes",
+        "Character",
+        "Reading",
+        "Strokes",
+        "は",
+        "ha",
+        "3",
+        "ま",
+        "ma",
+        "3",
+        "ひ",
+        "hi",
+        "1",
+        "み",
+        "mi",
+        "2",
+        "ふ",
+        "fu",
+        "4",
+        "む",
+        "mu",
+        "3",
+        "へ",
+        "he",
+        "1",
+        "め",
+        "me",
+        "2",
+        "ほ",
+        "ho",
+        "4",
+        "も",
+        "mo",
+        "3",
+        "Pronunciation",
+        "ふ is written fu, but the lips do not touch the teeth: air passes between slightly closed",
+        "lips. In ひ the friction is closer to the palate and differs from an ordinary hi sound. へ as a",
+        "regular character is read he.",
+        "Common mistake",
+        "は and ほ differ by an extra horizontal stroke in ほ. ぬ and め look similar, but ぬ has",
+        "an extending tail. ま and も each have three strokes, but start differently.",
+        "18",
+        "Words to read",
+        "Hiragana",
+        "Romaji",
+        "Meaning",
+        "はな",
+        "hana",
+        "flower",
+        "ひと",
+        "hito",
+        "person",
+        "ふね",
+        "fune",
+        "ship",
+        "ほし",
+        "hoshi",
+        "star",
+        "みみ",
+        "mimi",
+        "ear",
+        "むし",
+        "mushi",
+        "insect",
+        "あめ",
+        "ame",
+        "rain",
+        "もも",
+        "momo",
+        "peach",
+        "うみ",
+        "umi",
+        "sea",
+        "はこ",
+        "hako",
+        "box"
+      ]
     },
     {
       "id": "lesson-5",
@@ -1978,7 +2484,9 @@
               ],
               "solution": "kuruma"
             }
-          ]
+          ],
+          "label_en": "Lesson 5.A",
+          "instruction_en": "Read and write in romaji. Say the word aloud first."
         },
         {
           "id": "lesson-5-b",
@@ -1991,7 +2499,8 @@
               "accepted_answers": [
                 "くるま"
               ],
-              "solution": "くるま"
+              "solution": "くるま",
+              "prompt_en": "kuruma (car) - __________________"
             },
             {
               "number": "2",
@@ -1999,7 +2508,8 @@
               "accepted_answers": [
                 "これ"
               ],
-              "solution": "これ"
+              "solution": "これ",
+              "prompt_en": "kore (this) - __________________"
             },
             {
               "number": "3",
@@ -2007,7 +2517,8 @@
               "accepted_answers": [
                 "しろ"
               ],
-              "solution": "しろ"
+              "solution": "しろ",
+              "prompt_en": "shiro (castle) - __________________"
             },
             {
               "number": "4",
@@ -2015,7 +2526,8 @@
               "accepted_answers": [
                 "わたし"
               ],
-              "solution": "わたし"
+              "solution": "わたし",
+              "prompt_en": "watashi (I) - __________________"
             },
             {
               "number": "5",
@@ -2023,7 +2535,8 @@
               "accepted_answers": [
                 "にほん"
               ],
-              "solution": "にほん"
+              "solution": "にほん",
+              "prompt_en": "nihon (Japan) - __________________"
             },
             {
               "number": "6",
@@ -2031,9 +2544,12 @@
               "accepted_answers": [
                 "ほんを よむ"
               ],
-              "solution": "ほんを よむ"
+              "solution": "ほんを よむ",
+              "prompt_en": "hon o yomu (to read a book) - __________________"
             }
-          ]
+          ],
+          "label_en": "Lesson 5.B",
+          "instruction_en": "Write the word in hiragana."
         },
         {
           "id": "lesson-5-c",
@@ -2046,7 +2562,8 @@
               "accepted_answers": [
                 "ま"
               ],
-              "solution": "ま"
+              "solution": "ま",
+              "prompt_en": "や□ - mountain; insert one character."
             },
             {
               "number": "2",
@@ -2054,7 +2571,8 @@
               "accepted_answers": [
                 "き"
               ],
-              "solution": "き"
+              "solution": "き",
+              "prompt_en": "ゆ□ - snow; insert one character."
             },
             {
               "number": "3",
@@ -2062,7 +2580,8 @@
               "accepted_answers": [
                 "る"
               ],
-              "solution": "る"
+              "solution": "る",
+              "prompt_en": "よ□ - night; insert one character."
             },
             {
               "number": "4",
@@ -2070,7 +2589,8 @@
               "accepted_answers": [
                 "く"
               ],
-              "solution": "く"
+              "solution": "く",
+              "prompt_en": "さ□ら - cherry blossom; insert one character."
             },
             {
               "number": "5",
@@ -2078,9 +2598,12 @@
               "accepted_answers": [
                 "り"
               ],
-              "solution": "り"
+              "solution": "り",
+              "prompt_en": "と□ - bird; insert one character."
             }
-          ]
+          ],
+          "label_en": "Lesson 5.C",
+          "instruction_en": "Insert the missing character."
         },
         {
           "id": "lesson-5-d",
@@ -2130,15 +2653,109 @@
                 "と・り",
                 "とり"
               ],
-              "solution": "と・り"
+              "solution": "と・り",
+              "prompt_en": "とり - __________________ [Additional review notes transcribed from the source PDF:] Mastery check: I recognize all forty-six basic characters, count ん as a separate mora, and read を as o. Check yourself: How many morae are in にほん? Return tomorrow: Close the chart and review only the characters or words that took more than two seconds to read today."
             }
-          ]
+          ],
+          "label_en": "Lesson 5.D",
+          "instruction_en": "Separate the word into morae with dots."
         }
       ],
       "writing": {
         "mode": "manual",
-        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка."
-      }
+        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка.",
+        "prompt_en": "Write each new character by hand at least three times. In the web version, mark the task complete; handwriting is not graded automatically."
+      },
+      "title_en": "The Y, R, W rows and the N character",
+      "body_en": [
+        "Section goal",
+        "Complete the basic chart of forty-six modern characters.",
+        "Lesson characters",
+        "Character",
+        "Reading",
+        "Strokes",
+        "Character",
+        "Reading",
+        "Strokes",
+        "や",
+        "ya",
+        "3",
+        "れ",
+        "re",
+        "2",
+        "ゆ",
+        "yu",
+        "2",
+        "ろ",
+        "ro",
+        "1",
+        "よ",
+        "yo",
+        "2",
+        "わ",
+        "wa",
+        "2",
+        "ら",
+        "ra",
+        "2",
+        "を",
+        "o",
+        "3",
+        "り",
+        "ri",
+        "2",
+        "ん",
+        "n",
+        "1",
+        "る",
+        "ru",
+        "1",
+        "Pronunciation",
+        "Japanese r is a short tap: the tongue tip quickly touches the ridge behind the upper",
+        "teeth. In modern speech, を usually sounds like o and is almost always a particle. ん forms",
+        "a separate mora.",
+        "Common mistake",
+        "る and ろ differ in their loop: る has a closed curl. れ and わ start similarly, but their right-hand",
+        "parts differ. Do not add a vowel after ん.",
+        "22",
+        "Words to read",
+        "Hiragana",
+        "Romaji",
+        "Meaning",
+        "やま",
+        "yama",
+        "mountain",
+        "ゆき",
+        "yuki",
+        "snow",
+        "よる",
+        "yoru",
+        "night",
+        "さくら",
+        "sakura",
+        "cherry blossom",
+        "とり",
+        "tori",
+        "bird",
+        "くるま",
+        "kuruma",
+        "car",
+        "これ",
+        "kore",
+        "this",
+        "しろ",
+        "shiro",
+        "castle",
+        "わたし",
+        "watashi",
+        "I",
+        "にほん",
+        "nihon",
+        "Japan",
+        "ほんを よむ",
+        "hon o yomu",
+        "to read a book"
+      ]
     },
     {
       "id": "lesson-6",
@@ -2430,7 +3047,9 @@
               ],
               "solution": "pokapoka"
             }
-          ]
+          ],
+          "label_en": "Lesson 6.A",
+          "instruction_en": "Read and write in romaji."
         },
         {
           "id": "lesson-6-b",
@@ -2443,7 +3062,8 @@
               "accepted_answers": [
                 "かぎ"
               ],
-              "solution": "かぎ"
+              "solution": "かぎ",
+              "prompt_en": "kagi (key) - __________________"
             },
             {
               "number": "2",
@@ -2451,7 +3071,8 @@
               "accepted_answers": [
                 "みず"
               ],
-              "solution": "みず"
+              "solution": "みず",
+              "prompt_en": "mizu (water) - __________________"
             },
             {
               "number": "3",
@@ -2459,7 +3080,8 @@
               "accepted_answers": [
                 "かぜ"
               ],
-              "solution": "かぜ"
+              "solution": "かぜ",
+              "prompt_en": "kaze (wind) - __________________"
             },
             {
               "number": "4",
@@ -2467,7 +3089,8 @@
               "accepted_answers": [
                 "くだもの"
               ],
-              "solution": "くだもの"
+              "solution": "くだもの",
+              "prompt_en": "kudamono (fruit) - __________________"
             },
             {
               "number": "5",
@@ -2475,7 +3098,8 @@
               "accepted_answers": [
                 "でんわ"
               ],
-              "solution": "でんわ"
+              "solution": "でんわ",
+              "prompt_en": "denwa (telephone) - __________________"
             },
             {
               "number": "6",
@@ -2483,7 +3107,8 @@
               "accepted_answers": [
                 "ごはん"
               ],
-              "solution": "ごはん"
+              "solution": "ごはん",
+              "prompt_en": "gohan (cooked rice) - __________________"
             },
             {
               "number": "7",
@@ -2491,7 +3116,8 @@
               "accepted_answers": [
                 "ぶた"
               ],
-              "solution": "ぶた"
+              "solution": "ぶた",
+              "prompt_en": "buta (pig) - __________________"
             },
             {
               "number": "8",
@@ -2499,9 +3125,12 @@
               "accepted_answers": [
                 "たべる"
               ],
-              "solution": "たべる"
+              "solution": "たべる",
+              "prompt_en": "taberu (to eat) - __________________"
             }
-          ]
+          ],
+          "label_en": "Lesson 6.B",
+          "instruction_en": "Write in hiragana."
         },
         {
           "id": "lesson-6-c",
@@ -2588,13 +3217,83 @@
               ],
               "solution": "ぎ"
             }
-          ]
+          ],
+          "label_en": "Lesson 6.C",
+          "instruction_en": "Change the original character to the required voiced or P-row character."
         }
       ],
       "writing": {
         "mode": "manual",
-        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка."
-      }
+        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка.",
+        "prompt_en": "Write each new character by hand at least three times. In the web version, mark the task complete; handwriting is not graded automatically."
+      },
+      "title_en": "Dakuten and handakuten",
+      "body_en": [
+        "Section goal",
+        "Learn to turn voiceless consonants into voiced ones and read the G, Z, D,",
+        "B, P.",
+        "Two small marks at the upper right",
+        "Dakuten ゛ adds voicing: か ka becomes が ga, さ sa becomes ざ za,",
+        "た ta becomes だ da, and は ha becomes ば ba. Handakuten ゜ is used only with the H row",
+        "and produces the P row: は ha becomes ぱ pa.",
+        "Base",
+        "With dakuten",
+        "Reading",
+        "か き く け こ",
+        "が ぎ ぐ げ ご",
+        "ga gi gu ge go",
+        "さ し す せ そ",
+        "ざ じ ず ぜ ぞ",
+        "za ji zu ze zo",
+        "た ち つ て と",
+        "だ ぢ づ で ど",
+        "da ji zu de do",
+        "は ひ ふ へ ほ",
+        "ば び ぶ べ ぼ",
+        "ba bi bu be bo",
+        "は ひ ふ へ ほ",
+        "ぱ ぴ ぷ ぺ ぽ",
+        "pa pi pu pe po",
+        "Rare ぢ and づ",
+        "In standard modern pronunciation, ぢ usually sounds like じ, and づ like ず. The forms ぢ and",
+        "づ are retained especially in some compounds and repetitions: はなぢ, みかづき,",
+        "つづく. Learn the spelling together with the word.",
+        "26",
+        "Words",
+        "Hiragana",
+        "Romaji",
+        "Meaning",
+        "かぎ",
+        "kagi",
+        "key",
+        "みず",
+        "mizu",
+        "water",
+        "かぜ",
+        "kaze",
+        "wind",
+        "くだもの",
+        "kudamono",
+        "fruit",
+        "でんわ",
+        "denwa",
+        "telephone",
+        "ごはん",
+        "gohan",
+        "cooked rice",
+        "ぶた",
+        "buta",
+        "pig",
+        "たべる",
+        "taberu",
+        "to eat",
+        "ぴかぴか",
+        "pikapika",
+        "sparkling",
+        "ぽかぽか",
+        "pokapoka",
+        "pleasantly warm"
+      ]
     },
     {
       "id": "lesson-7",
@@ -2987,9 +3686,15 @@
               "accepted_answers": [
                 "ぴょ (дважды)"
               ],
-              "solution": "ぴょ (дважды)"
+              "solution": "ぴょ (дважды)",
+              "accepted_answers_en": [
+                "ぴょ (twice)"
+              ],
+              "solution_en": "ぴょ (twice)"
             }
-          ]
+          ],
+          "label_en": "Lesson 7.A",
+          "instruction_en": "Read the word aloud and write out the yōon combination."
         },
         {
           "id": "lesson-7-b",
@@ -3068,7 +3773,9 @@
               ],
               "solution": "じゅ・ん・ば・ん"
             }
-          ]
+          ],
+          "label_en": "Lesson 7.B",
+          "instruction_en": "Divide the word into morae. Small ゃ, ゅ, or ょ belongs to the preceding mora."
         },
         {
           "id": "lesson-7-c",
@@ -3081,7 +3788,8 @@
               "accepted_answers": [
                 "きゃ"
               ],
-              "solution": "きゃ"
+              "solution": "きゃ",
+              "prompt_en": "き + small や"
             },
             {
               "number": "2",
@@ -3089,7 +3797,8 @@
               "accepted_answers": [
                 "しゅ"
               ],
-              "solution": "しゅ"
+              "solution": "しゅ",
+              "prompt_en": "し + small ゆ"
             },
             {
               "number": "3",
@@ -3097,7 +3806,8 @@
               "accepted_answers": [
                 "ちょ"
               ],
-              "solution": "ちょ"
+              "solution": "ちょ",
+              "prompt_en": "ち + small よ"
             },
             {
               "number": "4",
@@ -3105,7 +3815,8 @@
               "accepted_answers": [
                 "りゃ"
               ],
-              "solution": "りゃ"
+              "solution": "りゃ",
+              "prompt_en": "り + small や"
             },
             {
               "number": "5",
@@ -3113,7 +3824,8 @@
               "accepted_answers": [
                 "ぎゅ"
               ],
-              "solution": "ぎゅ"
+              "solution": "ぎゅ",
+              "prompt_en": "ぎ + small ゆ"
             },
             {
               "number": "6",
@@ -3121,7 +3833,8 @@
               "accepted_answers": [
                 "じょ"
               ],
-              "solution": "じょ"
+              "solution": "じょ",
+              "prompt_en": "じ + small よ"
             },
             {
               "number": "7",
@@ -3129,7 +3842,8 @@
               "accepted_answers": [
                 "びゃ"
               ],
-              "solution": "びゃ"
+              "solution": "びゃ",
+              "prompt_en": "び + small や"
             },
             {
               "number": "8",
@@ -3137,9 +3851,12 @@
               "accepted_answers": [
                 "ぴょ"
               ],
-              "solution": "ぴょ"
+              "solution": "ぴょ",
+              "prompt_en": "ぴ + small よ"
             }
-          ]
+          ],
+          "label_en": "Lesson 7.C",
+          "instruction_en": "Assemble the combination."
         },
         {
           "id": "lesson-7-d",
@@ -3208,15 +3925,105 @@
               "accepted_answers": [
                 "ひゃく"
               ],
-              "solution": "ひゃく"
+              "solution": "ひゃく",
+              "prompt_en": "ひゃ + く [Additional review notes transcribed from the source PDF:] Common mistake: Full-sized や creates two morae: きや = き・や. For one mora, small ゃ is required: きゃ. Mastery check: I identify small ゃ, ゅ, ょ, read the combination as one mora, and write the smaller character. Check yourself: How many morae are in りょかん? Without romaji: From now on, cover the roman letters and read hiragana directly. Romaji remains only where spelling rules or keyboard input are being studied. Return tomorrow: Close the chart and review only the characters or words that took more than two seconds to read today."
             }
-          ]
+          ],
+          "label_en": "Lesson 7.D",
+          "instruction_en": "Assemble and write the complete word from the morae."
         }
       ],
       "writing": {
         "mode": "manual",
-        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка."
-      }
+        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка.",
+        "prompt_en": "Write each new character by hand at least three times. In the web version, mark the task complete; handwriting is not graded automatically."
+      },
+      "title_en": "Combinations with small ゃ, ゅ, ょ",
+      "body_en": [
+        "ゅ, ょ",
+        "Section goal",
+        "Read yōon as one sound unit and distinguish small characters from",
+        "full-sized characters.",
+        "One mora, two characters",
+        "Small ゃ, ゅ, and ょ follow I-row characters: き + ゃ = きゃ kya. This forms",
+        "one mora. A full-sized や produces two morae: きや",
+        "ki-ya.",
+        "Base",
+        "ya",
+        "yu",
+        "yo",
+        "き",
+        "きゃ kya",
+        "きゅ kyu",
+        "きょ kyo",
+        "し",
+        "しゃ sha",
+        "しゅ shu",
+        "しょ sho",
+        "ち",
+        "ちゃ cha",
+        "ちゅ chu",
+        "ちょ cho",
+        "に",
+        "にゃ nya",
+        "にゅ nyu",
+        "にょ nyo",
+        "ひ",
+        "ひゃ hya",
+        "ひゅ hyu",
+        "ひょ hyo",
+        "み",
+        "みゃ mya",
+        "みゅ myu",
+        "みょ myo",
+        "り",
+        "りゃ rya",
+        "りゅ ryu",
+        "りょ ryo",
+        "ぎ",
+        "ぎゃ gya",
+        "ぎゅ gyu",
+        "ぎょ gyo",
+        "じ",
+        "じゃ ja",
+        "じゅ ju",
+        "じょ jo",
+        "び",
+        "びゃ bya",
+        "びゅ byu",
+        "びょ byo",
+        "ぴ",
+        "ぴゃ pya",
+        "ぴゅ pyu",
+        "ぴょ pyo",
+        "Special readings",
+        "し + ゃ is read sha, ち + ゃ cha, and じ + ゃ ja. Practical romaji uses the forms",
+        "sha, shu, sho; cha, chu, cho; ja, ju, jo.",
+        "30",
+        "Words",
+        "Hiragana",
+        "Meaning",
+        "きゃく",
+        "guest",
+        "しゃしん",
+        "photograph",
+        "しゅみ",
+        "hobby",
+        "りょかん",
+        "Japanese inn",
+        "おちゃ",
+        "tea",
+        "にゃんこ",
+        "kitty",
+        "ぎゃく",
+        "opposite",
+        "じゅんばん",
+        "order",
+        "ひゃく",
+        "one hundred",
+        "ぴょんぴょん",
+        "hop; bounce"
+      ]
     },
     {
       "id": "lesson-8",
@@ -3367,7 +4174,9 @@
               ],
               "solution": "3"
             }
-          ]
+          ],
+          "label_en": "Lesson 8.A",
+          "instruction_en": "Read without romaji and state the number of morae."
         },
         {
           "id": "lesson-8-b",
@@ -3380,7 +4189,8 @@
               "accepted_answers": [
                 "きって"
               ],
-              "solution": "きって"
+              "solution": "きって",
+              "prompt_en": "kitte (stamp) - __________________"
             },
             {
               "number": "2",
@@ -3388,7 +4198,8 @@
               "accepted_answers": [
                 "がっき"
               ],
-              "solution": "がっき"
+              "solution": "がっき",
+              "prompt_en": "gakki (musical instrument) - __________________"
             },
             {
               "number": "3",
@@ -3396,7 +4207,8 @@
               "accepted_answers": [
                 "ざっし"
               ],
-              "solution": "ざっし"
+              "solution": "ざっし",
+              "prompt_en": "zasshi (magazine) - __________________"
             },
             {
               "number": "4",
@@ -3404,7 +4216,8 @@
               "accepted_answers": [
                 "きっぷ"
               ],
-              "solution": "きっぷ"
+              "solution": "きっぷ",
+              "prompt_en": "kippu (ticket) - __________________"
             },
             {
               "number": "5",
@@ -3412,7 +4225,8 @@
               "accepted_answers": [
                 "ちょっと"
               ],
-              "solution": "ちょっと"
+              "solution": "ちょっと",
+              "prompt_en": "chotto (a little) - __________________"
             },
             {
               "number": "6",
@@ -3420,7 +4234,8 @@
               "accepted_answers": [
                 "けっこん"
               ],
-              "solution": "けっこん"
+              "solution": "けっこん",
+              "prompt_en": "kekkon (marriage) - __________________"
             },
             {
               "number": "7",
@@ -3428,7 +4243,8 @@
               "accepted_answers": [
                 "まっすぐ"
               ],
-              "solution": "まっすぐ"
+              "solution": "まっすぐ",
+              "prompt_en": "massugu (straight ahead) - __________________"
             },
             {
               "number": "8",
@@ -3436,7 +4252,8 @@
               "accepted_answers": [
                 "ゆっくり"
               ],
-              "solution": "ゆっくり"
+              "solution": "ゆっくり",
+              "prompt_en": "yukkuri (slowly) - __________________"
             },
             {
               "number": "9",
@@ -3444,7 +4261,8 @@
               "accepted_answers": [
                 "けっか"
               ],
-              "solution": "けっか"
+              "solution": "けっか",
+              "prompt_en": "kekka (result) - __________________"
             },
             {
               "number": "10",
@@ -3452,9 +4270,12 @@
               "accepted_answers": [
                 "にっき"
               ],
-              "solution": "にっき"
+              "solution": "にっき",
+              "prompt_en": "nikki (diary) - __________________"
             }
-          ]
+          ],
+          "label_en": "Lesson 8.B",
+          "instruction_en": "Write in hiragana. The romanization here shows the doubled consonant."
         },
         {
           "id": "lesson-8-c",
@@ -3533,7 +4354,9 @@
               ],
               "solution": "ゆ・っ・く・り"
             }
-          ]
+          ],
+          "label_en": "Lesson 8.C",
+          "instruction_en": "Divide the word into morae. Small っ occupies its own position."
         },
         {
           "id": "lesson-8-d",
@@ -3586,15 +4409,66 @@
               "accepted_answers": [
                 "ゆっくり"
               ],
-              "solution": "ゆっくり"
+              "solution": "ゆっくり",
+              "prompt_en": "yukkuri: ゆくり / ゆっくり [Additional review notes transcribed from the source PDF:] Common mistake: Do not pronounce っ as tsu or omit it when counting: きって = き・っ・て, three morae. Mastery check: I hear and recognize the pause っ, count it as a separate mora, and double the next consonant in romaji. Check yourself: How many morae are in ざっし? Return tomorrow: Close the chart and review only the characters or words that took more than two seconds to read today."
             }
-          ]
+          ],
+          "label_en": "Lesson 8.D",
+          "instruction_en": "Choose the correct spelling from the romaji."
         }
       ],
       "writing": {
         "mode": "manual",
-        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка."
-      }
+        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка.",
+        "prompt_en": "Write each new character by hand at least three times. In the web version, mark the task complete; handwriting is not graded automatically."
+      },
+      "title_en": "Small っ and consonant doubling",
+      "body_en": [
+        "consonant",
+        "Section goal",
+        "Hear and read a short pause before a consonant.",
+        "Small っ is an independent mora",
+        "Small っ is not read as tsu. It creates a short pause before the",
+        "next consonant. In romaji the consonant is usually doubled: きって",
+        "kitte, がっき gakki. Compare きて kite and きって kitte.",
+        "Without っ",
+        "With っ",
+        "Difference",
+        "きて kite",
+        "きって kitte",
+        "form of the verb “to come” / postage",
+        "stamp",
+        "さか saka",
+        "さっか sakka",
+        "slope / writer",
+        "かこ kako",
+        "かっこ kakko",
+        "past / shape, form",
+        "The first pair is only for comparing pronunciation; verb conjugations are not tested in this lesson.",
+        "Words",
+        "Hiragana",
+        "Meaning",
+        "きって",
+        "stamp",
+        "がっき",
+        "musical instrument",
+        "ざっし",
+        "magazine",
+        "きっぷ",
+        "ticket",
+        "ちょっと",
+        "a little",
+        "けっこん",
+        "marriage",
+        "まっすぐ",
+        "straight ahead",
+        "ゆっくり",
+        "slowly",
+        "けっか",
+        "result",
+        "にっき",
+        "diary"
+      ]
     },
     {
       "id": "lesson-9",
@@ -3811,7 +4685,9 @@
               ],
               "solution": "yuumee"
             }
-          ]
+          ],
+          "label_en": "Lesson 9.A",
+          "instruction_en": "Read and write in romaji, marking vowel length by doubling the vowel."
         },
         {
           "id": "lesson-9-b",
@@ -3824,7 +4700,8 @@
               "accepted_answers": [
                 "おかあさん"
               ],
-              "solution": "おかあさん"
+              "solution": "おかあさん",
+              "prompt_en": "okaasan (mother) - __________________"
             },
             {
               "number": "2",
@@ -3832,7 +4709,8 @@
               "accepted_answers": [
                 "おにいさん"
               ],
-              "solution": "おにいさん"
+              "solution": "おにいさん",
+              "prompt_en": "oniisan (older brother) - __________________"
             },
             {
               "number": "3",
@@ -3840,7 +4718,8 @@
               "accepted_answers": [
                 "せんせい"
               ],
-              "solution": "せんせい"
+              "solution": "せんせい",
+              "prompt_en": "sensee (teacher) - __________________"
             },
             {
               "number": "4",
@@ -3848,7 +4727,8 @@
               "accepted_answers": [
                 "とけい"
               ],
-              "solution": "とけい"
+              "solution": "とけい",
+              "prompt_en": "tokee (clock; watch) - __________________"
             },
             {
               "number": "5",
@@ -3856,7 +4736,8 @@
               "accepted_answers": [
                 "こうこう"
               ],
-              "solution": "こうこう"
+              "solution": "こうこう",
+              "prompt_en": "kookoo (high school) - __________________"
             },
             {
               "number": "6",
@@ -3864,7 +4745,8 @@
               "accepted_answers": [
                 "きょう"
               ],
-              "solution": "きょう"
+              "solution": "きょう",
+              "prompt_en": "kyoo (today) - __________________"
             },
             {
               "number": "7",
@@ -3872,7 +4754,8 @@
               "accepted_answers": [
                 "くうき"
               ],
-              "solution": "くうき"
+              "solution": "くうき",
+              "prompt_en": "kuuki (air) - __________________"
             },
             {
               "number": "8",
@@ -3880,7 +4763,8 @@
               "accepted_answers": [
                 "おおきい"
               ],
-              "solution": "おおきい"
+              "solution": "おおきい",
+              "prompt_en": "ookii (big) - __________________"
             },
             {
               "number": "9",
@@ -3888,7 +4772,8 @@
               "accepted_answers": [
                 "えいが"
               ],
-              "solution": "えいが"
+              "solution": "えいが",
+              "prompt_en": "eega (film) - __________________"
             },
             {
               "number": "10",
@@ -3896,9 +4781,12 @@
               "accepted_answers": [
                 "ゆうめい"
               ],
-              "solution": "ゆうめい"
+              "solution": "ゆうめい",
+              "prompt_en": "yuumee (famous) - __________________"
             }
-          ]
+          ],
+          "label_en": "Lesson 9.B",
+          "instruction_en": "Write in hiragana."
         },
         {
           "id": "lesson-9-c",
@@ -3911,7 +4799,8 @@
               "accepted_answers": [
                 "ここ"
               ],
-              "solution": "ここ"
+              "solution": "ここ",
+              "prompt_en": "Here: ここ / こうこう"
             },
             {
               "number": "2",
@@ -3919,7 +4808,8 @@
               "accepted_answers": [
                 "こうこう"
               ],
-              "solution": "こうこう"
+              "solution": "こうこう",
+              "prompt_en": "High school: ここ / こうこう"
             },
             {
               "number": "3",
@@ -3927,7 +4817,8 @@
               "accepted_answers": [
                 "おばさん"
               ],
-              "solution": "おばさん"
+              "solution": "おばさん",
+              "prompt_en": "Aunt: おばさん / おばあさん"
             },
             {
               "number": "4",
@@ -3935,7 +4826,8 @@
               "accepted_answers": [
                 "おばあさん"
               ],
-              "solution": "おばあさん"
+              "solution": "おばあさん",
+              "prompt_en": "Grandmother: おばさん / おばあさん"
             },
             {
               "number": "5",
@@ -3943,7 +4835,8 @@
               "accepted_answers": [
                 "おおきい"
               ],
-              "solution": "おおきい"
+              "solution": "おおきい",
+              "prompt_en": "Big: おきい / おおきい"
             },
             {
               "number": "6",
@@ -3951,7 +4844,8 @@
               "accepted_answers": [
                 "せんせい"
               ],
-              "solution": "せんせい"
+              "solution": "せんせい",
+              "prompt_en": "Teacher: せんせ / せんせい"
             },
             {
               "number": "7",
@@ -3959,7 +4853,8 @@
               "accepted_answers": [
                 "くうき"
               ],
-              "solution": "くうき"
+              "solution": "くうき",
+              "prompt_en": "Air: くき / くうき"
             },
             {
               "number": "8",
@@ -3967,9 +4862,12 @@
               "accepted_answers": [
                 "きょう"
               ],
-              "solution": "きょう"
+              "solution": "きょう",
+              "prompt_en": "Today: きょ / きょう"
             }
-          ]
+          ],
+          "label_en": "Lesson 9.C",
+          "instruction_en": "Choose the correct word."
         },
         {
           "id": "lesson-9-d",
@@ -4046,15 +4944,87 @@
                 "お・お・き・い (4)",
                 "おおきい (4)"
               ],
-              "solution": "お・お・き・い (4)"
+              "solution": "お・お・き・い (4)",
+              "prompt_en": "おおきい - __________________ [Additional review notes transcribed from the source PDF:] Common mistake: Do not choose い/え or う/お by sound alone. For example, the long e in せんせい is written え + い. Mastery check: I keep long vowels at two morae and distinguish common spellings えい/おう from exceptions ええ/おお. Check yourself: How many morae are in きょう? Return tomorrow: Close the chart and review only the characters or words that took more than two seconds to read today."
             }
-          ]
+          ],
+          "label_en": "Lesson 9.D",
+          "instruction_en": "Divide the word into morae and count them."
         }
       ],
       "writing": {
         "mode": "manual",
-        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка."
-      }
+        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка.",
+        "prompt_en": "Write each new character by hand at least three times. In the web version, mark the task complete; handwriting is not graded automatically."
+      },
+      "title_en": "Long vowels",
+      "body_en": [
+        "Section goal",
+        "Preserve vowel length and correctly write the most common patterns.",
+        "Length changes the word",
+        "A long vowel occupies two morae. In hiragana, long A, I, and U are usually",
+        "written with a second vowel あ, い, or う. Long E and O are often written with",
+        "い and う: せんせい, こうこう. Some words use え and お: おねえさん, おおきい.",
+        "Pronunciation alone does not always determine spelling: learn",
+        "it together with the word.",
+        "Sound",
+        "Common spelling",
+        "Example",
+        "long a",
+        "あ",
+        "おかあさん okaasan",
+        "long i",
+        "い",
+        "おにいさん oniisan",
+        "long u",
+        "う",
+        "くうき kuuki",
+        "long e",
+        "い, less often え",
+        "せんせい sensee; おねえさん oneesan",
+        "long o",
+        "う, less often お",
+        "こうこう kookoo; おおきい ookii",
+        "Do not rely only on pronunciation",
+        "In ordinary speech, せい often sounds like long se, and こう like long ko. However, the spelling",
+        "must be learned with the word. The mark ー is primarily used in katakana and is not",
+        "the main way to write long vowels in hiragana.",
+        "36",
+        "Words",
+        "Hiragana",
+        "Romaji",
+        "Meaning",
+        "おかあさん",
+        "okaasan",
+        "mother",
+        "おにいさん",
+        "oniisan",
+        "older brother",
+        "せんせい",
+        "sensee",
+        "teacher",
+        "とけい",
+        "tokee",
+        "clock; watch",
+        "こうこう",
+        "kookoo",
+        "high school",
+        "きょう",
+        "kyoo",
+        "today",
+        "くうき",
+        "kuuki",
+        "air",
+        "おおきい",
+        "ookii",
+        "big",
+        "えいが",
+        "eega",
+        "film",
+        "ゆうめい",
+        "yuumee",
+        "famous"
+      ]
     },
     {
       "id": "lesson-10",
@@ -4217,7 +5187,9 @@
               ],
               "solution": "o"
             }
-          ]
+          ],
+          "label_en": "Lesson 10.A",
+          "instruction_en": "Label the particle's reading: wa, e, or o."
         },
         {
           "id": "lesson-10-b",
@@ -4272,7 +5244,9 @@
               ],
               "solution": "を"
             }
-          ]
+          ],
+          "label_en": "Lesson 10.B",
+          "instruction_en": "Insert the particle は, へ, or を."
         },
         {
           "id": "lesson-10-c",
@@ -4359,7 +5333,9 @@
               ],
               "solution": "せんせい"
             }
-          ]
+          ],
+          "label_en": "Lesson 10.C",
+          "instruction_en": "Type mentally or with a Japanese keyboard and write the result."
         },
         {
           "id": "lesson-10-d",
@@ -4404,15 +5380,100 @@
               "accepted_answers": [
                 "おちゃを のみます。"
               ],
-              "solution": "おちゃを のみます。"
+              "solution": "おちゃを のみます。",
+              "prompt_en": "おちゃをのみます [Additional review notes transcribed from the source PDF:] Common mistake: The particles は and へ change their readings, not their spelling: write は/へ even when pronouncing wa/e. Mastery check: I read particles は, へ, を according to their function, use 。, and type ん, yōon, and っ in a Japanese IME. Check yourself: How is the highlighted particle read in えき[へ] いきます? Return tomorrow: Close the chart and review only the characters or words that took more than two seconds to read today."
             }
-          ]
+          ],
+          "label_en": "Lesson 10.D",
+          "instruction_en": "Add the Japanese full stop 。 and spaces for learning purposes."
         }
       ],
       "writing": {
         "mode": "manual",
-        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка."
-      }
+        "prompt": "Напишите каждый новый знак от руки минимум три раза. В веб-версии отметьте выполнение без автоматической оценки почерка.",
+        "prompt_en": "Write each new character by hand at least three times. In the web version, mark the task complete; handwriting is not graded automatically."
+      },
+      "title_en": "Particles, punctuation, and typing",
+      "body_en": [
+        "typing",
+        "Section goal",
+        "Move from individual words to real lines of Japanese text.",
+        "Three particle readings",
+        "Spelling",
+        "In a word",
+        "As a particle",
+        "Example",
+        "は",
+        "ha",
+        "wa",
+        "わたしは がくせいです。",
+        "へ",
+        "he",
+        "e",
+        "えきへ いきます。",
+        "を",
+        "o",
+        "o",
+        "ほんを よみます。",
+        "Spaces are not usually used in Japanese text. In early reading exercises, spaces are",
+        "added as word-boundary guides. The Japanese full stop is 。, comma 、, and quotation marks 「 」.",
+        "Keyboard input",
+        "Needed",
+        "Type",
+        "Result",
+        "shi",
+        "shi or si",
+        "し",
+        "chi",
+        "chi or ti",
+        "ち",
+        "tsu",
+        "tsu or tu",
+        "つ",
+        "fu",
+        "fu or hu",
+        "ふ",
+        "n",
+        "n before a consonant",
+        "ん",
+        "n before a vowel/y",
+        "n' or nn",
+        "ん",
+        "kya",
+        "kya",
+        "きゃ",
+        "kitte",
+        "kitte",
+        "きって",
+        "small つ",
+        "xtsu or ltsu",
+        "っ",
+        "small や",
+        "xya or lya",
+        "ゃ",
+        "IME check",
+        "IME input follows kana spelling, not pronunciation guides: きょう is pronounced",
+        "kyoo but typed kyou. Specific combinations may differ slightly across",
+        "systems. After typing, press space to choose kanji or leave the text",
+        "in hiragana.",
+        "39",
+        "Model sentences",
+        "These are ready-made models for reading particles. Verb forms and the construction です are not tested separately in this course.",
+        "Japanese",
+        "Translation",
+        "わたしは がくせいです。",
+        "I am a student.",
+        "ねこを みます。",
+        "I look at the cat.",
+        "えきへ いきます。",
+        "I am going to the station.",
+        "これは ほんです。",
+        "This is a book.",
+        "きょうは いい てんきです。",
+        "The weather is good today.",
+        "おちゃを のみます。",
+        "I drink tea."
+      ]
     }
   ],
   "reading_practice": [
@@ -4455,7 +5516,12 @@
               "accepted_answers": [
                 "Утром я встаю в шесть часов. Пью воду и ем рис. Кот находится у окна. На улице хорошая погода."
               ],
-              "solution": "Утром я встаю в шесть часов. Пью воду и ем рис. Кот находится у окна. На улице хорошая погода."
+              "solution": "Утром я встаю в шесть часов. Пью воду и ем рис. Кот находится у окна. На улице хорошая погода.",
+              "prompt_en": "What time does the narrator get up? ______________________________",
+              "accepted_answers_en": [
+                "In the morning I get up at six o'clock. I drink water and eat rice. The cat is by the window. The weather is good outside."
+              ],
+              "solution_en": "In the morning I get up at six o'clock. I drink water and eat rice. The cat is by the window. The weather is good outside."
             },
             {
               "number": "2",
@@ -4463,7 +5529,12 @@
               "accepted_answers": [
                 "Воду."
               ],
-              "solution": "Воду."
+              "solution": "Воду.",
+              "prompt_en": "What does he drink? ______________________________",
+              "accepted_answers_en": [
+                "Water."
+              ],
+              "solution_en": "Water."
             },
             {
               "number": "3",
@@ -4471,7 +5542,12 @@
               "accepted_answers": [
                 "Рис."
               ],
-              "solution": "Рис."
+              "solution": "Рис.",
+              "prompt_en": "What does he eat? ______________________________",
+              "accepted_answers_en": [
+                "Rice."
+              ],
+              "solution_en": "Rice."
             },
             {
               "number": "4",
@@ -4479,7 +5555,12 @@
               "accepted_answers": [
                 "У окна."
               ],
-              "solution": "У окна."
+              "solution": "У окна.",
+              "prompt_en": "Where is the cat? ______________________________",
+              "accepted_answers_en": [
+                "By the window."
+              ],
+              "solution_en": "By the window."
             },
             {
               "number": "5",
@@ -4487,10 +5568,37 @@
               "accepted_answers": [
                 "Частица は. Перевод текста 1"
               ],
-              "solution": "Частица は. Перевод текста 1"
+              "solution": "Частица は. Перевод текста 1",
+              "prompt_en": "Which character is read wa although written ha? ______________________________",
+              "accepted_answers_en": [
+                "Particle は. Translation of text 1"
+              ],
+              "solution_en": "Particle は. Translation of text 1"
             }
-          ]
+          ],
+          "label_en": "Reading 1",
+          "instruction_en": "Answer in English. In the last item, use the Japanese spelling."
         }
+      ],
+      "title_en": "Morning and the cat",
+      "body_en": [
+        "あさ、わたしは ろくじに おきます。みずを のんで、ごはんを",
+        "たべます。ねこは まどの そばに います。そとは いい てんきです。",
+        "Vocabulary for the text",
+        "Word",
+        "Meaning",
+        "ろくじ",
+        "six o'clock",
+        "おきます",
+        "get up",
+        "ごはん",
+        "cooked rice",
+        "たべます",
+        "eat",
+        "そば",
+        "nearby",
+        "てんき",
+        "weather"
       ]
     },
     {
@@ -4532,7 +5640,12 @@
               "accepted_answers": [
                 "Сегодня я иду с другом на вокзал. В маленькой сумке есть билет и вода. На вокзале делаем фотографии."
               ],
-              "solution": "Сегодня я иду с другом на вокзал. В маленькой сумке есть билет и вода. На вокзале делаем фотографии."
+              "solution": "Сегодня я иду с другом на вокзал. В маленькой сумке есть билет и вода. На вокзале делаем фотографии.",
+              "prompt_en": "Where is the narrator going? ______________________________",
+              "accepted_answers_en": [
+                "Today I am going to the station with a friend. There is a ticket and water in the small bag. We take photographs at the station."
+              ],
+              "solution_en": "Today I am going to the station with a friend. There is a ticket and water in the small bag. We take photographs at the station."
             },
             {
               "number": "2",
@@ -4540,7 +5653,12 @@
               "accepted_answers": [
                 "С другом."
               ],
-              "solution": "С другом."
+              "solution": "С другом.",
+              "prompt_en": "Who is he going with? ______________________________",
+              "accepted_answers_en": [
+                "With a friend."
+              ],
+              "solution_en": "With a friend."
             },
             {
               "number": "3",
@@ -4548,7 +5666,12 @@
               "accepted_answers": [
                 "Билет и вода."
               ],
-              "solution": "Билет и вода."
+              "solution": "Билет и вода.",
+              "prompt_en": "What is in the bag? ______________________________",
+              "accepted_answers_en": [
+                "A ticket and water."
+              ],
+              "solution_en": "A ticket and water."
             },
             {
               "number": "4",
@@ -4556,7 +5679,12 @@
               "accepted_answers": [
                 "Фотографируют."
               ],
-              "solution": "Фотографируют."
+              "solution": "Фотографируют.",
+              "prompt_en": "What do they do at the station? ______________________________",
+              "accepted_answers_en": [
+                "They take photographs."
+              ],
+              "solution_en": "They take photographs."
             },
             {
               "number": "5",
@@ -4564,10 +5692,37 @@
               "accepted_answers": [
                 "Частица へ. Перевод текста 2"
               ],
-              "solution": "Частица へ. Перевод текста 2"
+              "solution": "Частица へ. Перевод текста 2",
+              "prompt_en": "Which direction particle is written he but read e? ______________________________",
+              "accepted_answers_en": [
+                "Particle へ. Translation of text 2"
+              ],
+              "solution_en": "Particle へ. Translation of text 2"
             }
-          ]
+          ],
+          "label_en": "Reading 2",
+          "instruction_en": "Answer in English. In the last item, use the Japanese spelling."
         }
+      ],
+      "title_en": "To the station",
+      "body_en": [
+        "きょう、わたしは ともだちと えきへ いきます。ちいさい かばんに",
+        "きっぷと みずが あります。えきで しゃしんを とります。",
+        "Vocabulary for the text",
+        "Word",
+        "Meaning",
+        "ともだち",
+        "friend",
+        "えき",
+        "station",
+        "かばん",
+        "bag",
+        "あります",
+        "there is; is located",
+        "しゃしん",
+        "photograph",
+        "とります",
+        "take (a photograph)"
       ]
     },
     {
@@ -4609,7 +5764,12 @@
               "accepted_answers": [
                 "Дождливый день. На улице темно, и ветер сильный. Я читаю дома книгу. Ещё пью тёплый чай."
               ],
-              "solution": "Дождливый день. На улице темно, и ветер сильный. Я читаю дома книгу. Ещё пью тёплый чай."
+              "solution": "Дождливый день. На улице темно, и ветер сильный. Я читаю дома книгу. Ещё пью тёплый чай.",
+              "prompt_en": "What is the weather like? ______________________________",
+              "accepted_answers_en": [
+                "It is a rainy day. It is dark outside and the wind is strong. I read a book at home. I also drink warm tea."
+              ],
+              "solution_en": "It is a rainy day. It is dark outside and the wind is strong. I read a book at home. I also drink warm tea."
             },
             {
               "number": "2",
@@ -4617,7 +5777,12 @@
               "accepted_answers": [
                 "Дома."
               ],
-              "solution": "Дома."
+              "solution": "Дома.",
+              "prompt_en": "Where is the narrator? ______________________________",
+              "accepted_answers_en": [
+                "At home."
+              ],
+              "solution_en": "At home."
             },
             {
               "number": "3",
@@ -4625,7 +5790,12 @@
               "accepted_answers": [
                 "Книгу."
               ],
-              "solution": "Книгу."
+              "solution": "Книгу.",
+              "prompt_en": "What does he read? ______________________________",
+              "accepted_answers_en": [
+                "A book."
+              ],
+              "solution_en": "A book."
             },
             {
               "number": "4",
@@ -4633,7 +5803,12 @@
               "accepted_answers": [
                 "Тёплый чай."
               ],
-              "solution": "Тёплый чай."
+              "solution": "Тёплый чай.",
+              "prompt_en": "What does he drink? ______________________________",
+              "accepted_answers_en": [
+                "Warm tea."
+              ],
+              "solution_en": "Warm tea."
             },
             {
               "number": "5",
@@ -4641,10 +5816,37 @@
               "accepted_answers": [
                 "ほんを. Перевод текста 3"
               ],
-              "solution": "ほんを. Перевод текста 3"
+              "solution": "ほんを. Перевод текста 3",
+              "prompt_en": "Find the combination containing を. ______________________________",
+              "accepted_answers_en": [
+                "ほんを. Translation of text 3"
+              ],
+              "solution_en": "ほんを. Translation of text 3"
             }
-          ]
+          ],
+          "label_en": "Reading 3",
+          "instruction_en": "Answer in English. In the last item, use the Japanese spelling."
         }
+      ],
+      "title_en": "A rainy day",
+      "body_en": [
+        "あめの ひです。そとは くらくて、かぜが つよいです。わたしは いえで",
+        "ほんを よみます。あたたかい おちゃも のみます。",
+        "Vocabulary for the text",
+        "Word",
+        "Meaning",
+        "あめ",
+        "rain",
+        "くらくて",
+        "dark, and…",
+        "つよい",
+        "strong",
+        "よみます",
+        "read",
+        "あたたかい",
+        "warm",
+        "のみます",
+        "drink"
       ]
     },
     {
@@ -4687,7 +5889,12 @@
               "accepted_answers": [
                 "Каждый день я учу японский. Читаю новые слова и записываю их хираганой. Когда трудно, медленно повторяю."
               ],
-              "solution": "Каждый день я учу японский. Читаю новые слова и записываю их хираганой. Когда трудно, медленно повторяю."
+              "solution": "Каждый день я учу японский. Читаю новые слова и записываю их хираганой. Когда трудно, медленно повторяю.",
+              "prompt_en": "What does the narrator study? ______________________________",
+              "accepted_answers_en": [
+                "I study Japanese every day. I read new words and write them in hiragana. When it is difficult, I review them slowly."
+              ],
+              "solution_en": "I study Japanese every day. I read new words and write them in hiragana. When it is difficult, I review them slowly."
             },
             {
               "number": "2",
@@ -4695,7 +5902,12 @@
               "accepted_answers": [
                 "Читает и записывает."
               ],
-              "solution": "Читает и записывает."
+              "solution": "Читает и записывает.",
+              "prompt_en": "What does the narrator do with new words? ______________________________",
+              "accepted_answers_en": [
+                "He reads and writes them down."
+              ],
+              "solution_en": "He reads and writes them down."
             },
             {
               "number": "3",
@@ -4703,7 +5915,12 @@
               "accepted_answers": [
                 "Хираганой."
               ],
-              "solution": "Хираганой."
+              "solution": "Хираганой.",
+              "prompt_en": "Which script does the narrator write in? ______________________________",
+              "accepted_answers_en": [
+                "In hiragana."
+              ],
+              "solution_en": "In hiragana."
             },
             {
               "number": "4",
@@ -4711,7 +5928,12 @@
               "accepted_answers": [
                 "Медленно повторяет."
               ],
-              "solution": "Медленно повторяет."
+              "solution": "Медленно повторяет.",
+              "prompt_en": "What does the narrator do when it is difficult? ______________________________",
+              "accepted_answers_en": [
+                "He reviews slowly."
+              ],
+              "solution_en": "He reviews slowly."
             },
             {
               "number": "5",
@@ -4719,10 +5941,38 @@
               "accepted_answers": [
                 "ゆっくり. Перевод текста 4"
               ],
-              "solution": "ゆっくり. Перевод текста 4"
+              "solution": "ゆっくり. Перевод текста 4",
+              "prompt_en": "Find the word containing small っ. ______________________________",
+              "accepted_answers_en": [
+                "ゆっくり. Translation of text 4"
+              ],
+              "solution_en": "ゆっくり. Translation of text 4"
             }
-          ]
+          ],
+          "label_en": "Reading 4",
+          "instruction_en": "Answer in English. In the last item, use the Japanese spelling."
         }
+      ],
+      "title_en": "Studying",
+      "body_en": [
+        "まいにち、にほんごを べんきょうします。あたらしい ことばを",
+        "よんで、ひらがなで かきます。むずかしい ときは、ゆっくり",
+        "くりかえします。",
+        "Vocabulary for the text",
+        "Word",
+        "Meaning",
+        "まいにち",
+        "every day",
+        "べんきょうします",
+        "study; learn",
+        "あたらしい",
+        "new",
+        "ことば",
+        "word",
+        "むずかしい",
+        "difficult",
+        "くりかえします",
+        "review; repeat"
       ]
     },
     {
@@ -4765,7 +6015,12 @@
               "accepted_answers": [
                 "В воскресенье мы с другом совершаем небольшую поездку. Рано утром садимся на поезд. Выходим недалеко от гор и делаем много фотографий."
               ],
-              "solution": "В воскресенье мы с другом совершаем небольшую поездку. Рано утром садимся на поезд. Выходим недалеко от гор и делаем много фотографий."
+              "solution": "В воскресенье мы с другом совершаем небольшую поездку. Рано утром садимся на поезд. Выходим недалеко от гор и делаем много фотографий.",
+              "prompt_en": "When does the trip take place? ______________________________",
+              "accepted_answers_en": [
+                "On Sunday, my friend and I take a short trip. We get on the train early in the morning. We get off near the mountains and take many photographs."
+              ],
+              "solution_en": "On Sunday, my friend and I take a short trip. We get on the train early in the morning. We get off near the mountains and take many photographs."
             },
             {
               "number": "2",
@@ -4773,7 +6028,12 @@
               "accepted_answers": [
                 "На поезде."
               ],
-              "solution": "На поезде."
+              "solution": "На поезде.",
+              "prompt_en": "How do they travel? ______________________________",
+              "accepted_answers_en": [
+                "By train."
+              ],
+              "solution_en": "By train."
             },
             {
               "number": "3",
@@ -4781,7 +6041,12 @@
               "accepted_answers": [
                 "Недалеко от гор."
               ],
-              "solution": "Недалеко от гор."
+              "solution": "Недалеко от гор.",
+              "prompt_en": "Where do they get off? ______________________________",
+              "accepted_answers_en": [
+                "Near the mountains."
+              ],
+              "solution_en": "Near the mountains."
             },
             {
               "number": "4",
@@ -4789,7 +6054,12 @@
               "accepted_answers": [
                 "Делают много фотографий."
               ],
-              "solution": "Делают много фотографий."
+              "solution": "Делают много фотографий.",
+              "prompt_en": "What do they do after getting off? ______________________________",
+              "accepted_answers_en": [
+                "They take many photographs."
+              ],
+              "solution_en": "They take many photographs."
             },
             {
               "number": "5",
@@ -4797,10 +6067,38 @@
               "accepted_answers": [
                 "りょ и しゃ. Перевод текста 5"
               ],
-              "solution": "りょ и しゃ. Перевод текста 5"
+              "solution": "りょ и しゃ. Перевод текста 5",
+              "prompt_en": "Write out two yōon combinations. ______________________________",
+              "accepted_answers_en": [
+                "りょ and しゃ. Translation of text 5"
+              ],
+              "solution_en": "りょ and しゃ. Translation of text 5"
             }
-          ]
+          ],
+          "label_en": "Reading 5",
+          "instruction_en": "Answer in English. In the last item, use the Japanese spelling."
         }
+      ],
+      "title_en": "A short trip",
+      "body_en": [
+        "にちようびに、ともだちと ちいさな りょこうを します。あさ はやく",
+        "でんしゃに のります。やまの ちかくで おりて、しゃしんを たくさん",
+        "とります。",
+        "Vocabulary for the text",
+        "Word",
+        "Meaning",
+        "にちようび",
+        "Sunday",
+        "りょこう",
+        "trip",
+        "はやく",
+        "early",
+        "でんしゃ",
+        "train",
+        "のります",
+        "get on; ride",
+        "おりて",
+        "after getting off"
       ]
     }
   ],
@@ -4984,9 +6282,15 @@
             "accepted_answers": [
               "пауза перед следующей согласной"
             ],
-            "solution": "пауза перед следующей согласной"
+            "solution": "пауза перед следующей согласной",
+            "accepted_answers_en": [
+              "a pause before the following consonant"
+            ],
+            "solution_en": "a pause before the following consonant"
           }
-        ]
+        ],
+        "label_en": "Assessment A",
+        "instruction_en": "Write ordinary characters in romaji. Briefly explain the function of っ."
       },
       {
         "id": "test-b",
@@ -5153,7 +6457,9 @@
             ],
             "solution": "びょういん"
           }
-        ]
+        ],
+        "label_en": "Assessment B",
+        "instruction_en": "Write in hiragana."
       },
       {
         "id": "test-c",
@@ -5256,7 +6562,9 @@
             ],
             "solution": "chotto"
           }
-        ]
+        ],
+        "label_en": "Assessment C",
+        "instruction_en": "Read the words and write them in romaji."
       },
       {
         "id": "test-d",
@@ -5343,7 +6651,9 @@
             ],
             "solution": "ゆっくり"
           }
-        ]
+        ],
+        "label_en": "Assessment D",
+        "instruction_en": "Correct the error in each word."
       },
       {
         "id": "test-e",
@@ -5356,7 +6666,12 @@
             "accepted_answers": [
               "Воскресенье."
             ],
-            "solution": "Воскресенье."
+            "solution": "Воскресенье.",
+            "prompt_en": "What day is it today?",
+            "accepted_answers_en": [
+              "Sunday."
+            ],
+            "solution_en": "Sunday."
           },
           {
             "number": "2",
@@ -5364,7 +6679,12 @@
             "accepted_answers": [
               "Встаёт не спеша."
             ],
-            "solution": "Встаёт не спеша."
+            "solution": "Встаёт не спеша.",
+            "prompt_en": "What does the narrator do in the morning?",
+            "accepted_answers_en": [
+              "He gets up slowly."
+            ],
+            "solution_en": "He gets up slowly."
           },
           {
             "number": "3",
@@ -5372,7 +6692,12 @@
             "accepted_answers": [
               "Чай."
             ],
-            "solution": "Чай."
+            "solution": "Чай.",
+            "prompt_en": "What does he drink?",
+            "accepted_answers_en": [
+              "Tea."
+            ],
+            "solution_en": "Tea."
           },
           {
             "number": "4",
@@ -5380,7 +6705,12 @@
             "accepted_answers": [
               "С другом."
             ],
-            "solution": "С другом."
+            "solution": "С другом.",
+            "prompt_en": "Who is he going to the station with?",
+            "accepted_answers_en": [
+              "With a friend."
+            ],
+            "solution_en": "With a friend."
           },
           {
             "number": "5",
@@ -5388,7 +6718,12 @@
             "accepted_answers": [
               "Небольшую."
             ],
-            "solution": "Небольшую."
+            "solution": "Небольшую.",
+            "prompt_en": "What kind of trip does he take?",
+            "accepted_answers_en": [
+              "A short one."
+            ],
+            "solution_en": "A short one."
           },
           {
             "number": "6",
@@ -5396,7 +6731,12 @@
             "accepted_answers": [
               "Делает много фотографий."
             ],
-            "solution": "Делает много фотографий."
+            "solution": "Делает много фотографий.",
+            "prompt_en": "What does he do on the trip?",
+            "accepted_answers_en": [
+              "He takes many photographs."
+            ],
+            "solution_en": "He takes many photographs."
           },
           {
             "number": "7",
@@ -5404,7 +6744,8 @@
             "accepted_answers": [
               "ゆっくり."
             ],
-            "solution": "ゆっくり."
+            "solution": "ゆっくり.",
+            "prompt_en": "Write out the word containing small っ."
           },
           {
             "number": "8",
@@ -5412,10 +6753,40 @@
             "accepted_answers": [
               "りょ и しゃ."
             ],
-            "solution": "りょ и しゃ."
+            "solution": "りょ и しゃ.",
+            "prompt_en": "Write out two yōon combinations.",
+            "accepted_answers_en": [
+              "りょ and しゃ."
+            ],
+            "solution_en": "りょ and しゃ."
           }
-        ]
+        ],
+        "label_en": "Assessment E",
+        "instruction_en": "Separate the text into words, then answer."
       }
+    ],
+    "title_en": "Final assessment",
+    "body_en": [
+      "Final assessment",
+      "Section goal",
+      "Test character recognition, spelling from romaji, complex combinations, and",
+      "reading without spaces.",
+      "Instructions",
+      "Do not use the chart or answer key. Allow about thirty minutes for sections A–D,",
+      "then take a short break and complete the reading. A confident result is at least",
+      "eighty percent.",
+      "What is assessed",
+      "A: recognition; B: production; C: reading; D: correcting character size and vowel length; E:",
+      "reading familiar vocabulary without learning spaces.",
+      "Assessment A",
+      "Write ordinary characters in romaji. Briefly explain the function of っ.",
+      "1",
+      "あ - __________________",
+      "2",
+      "き - __________________",
+      "3",
+      "し - __________________",
+      "4"
     ]
   },
   "tracker": {
@@ -5478,6 +6849,66 @@
       "интервального повторения кандзи.",
       "Откройте flashkanji.space и продолжите обучение",
       "кандзи."
+    ],
+    "title_en": "Skills tracker",
+    "body_en": [
+      "Skills tracker",
+      "Section goal",
+      "Check off a skill only after two successful attempts on different days.",
+      "Skill",
+      "Attempt 1",
+      "Attempt 2",
+      "I recognize all five vowels without romaji.",
+      "□ date: ______",
+      "□ date: ______",
+      "I recognize the K and S rows.",
+      "□ date: ______",
+      "□ date: ______",
+      "I distinguish し and つ, and read chi and tsu.",
+      "□ date: ______",
+      "□ date: ______",
+      "I distinguish ぬ, ね, and め.",
+      "□ date: ______",
+      "□ date: ______",
+      "I recognize the H and M rows.",
+      "□ date: ______",
+      "□ date: ______",
+      "I read the Japanese tapped r.",
+      "□ date: ______",
+      "□ date: ______",
+      "I recognize all forty-six basic characters.",
+      "□ date: ______",
+      "□ date: ______",
+      "I can read dakuten and handakuten.",
+      "□ date: ______",
+      "□ date: ______",
+      "I recognize small ゃ, ゅ, ょ.",
+      "□ date: ______",
+      "□ date: ______",
+      "I count small っ as a separate mora.",
+      "□ date: ______",
+      "□ date: ______",
+      "I preserve long vowels.",
+      "□ date: ______",
+      "□ date: ______",
+      "I read the particles は, へ, を in a sentence.",
+      "□ date: ______",
+      "□ date: ______",
+      "I can type hiragana on a keyboard.",
+      "□ date: ______",
+      "□ date: ______",
+      "I read learning texts with spaces.",
+      "□ date: ______",
+      "□ date: ______",
+      "I read short texts without spaces.",
+      "□ date: ______",
+      "□ date: ______",
+      "Next steps",
+      "Once you read hiragana confidently, move on to katakana, then basic grammar and",
+      "N5 kanji. Use Flash Kanji as the next step for",
+      "spaced repetition of kanji.",
+      "Open flashkanji.space and continue learning",
+      "kanji."
     ]
   },
   "keys": {
@@ -6017,5 +7448,545 @@
   "content_adaptations": [
     "Печатные прописи перенесены как ручной web-шаг без автоматической оценки почерка.",
     "Задания с разметкой мор принимают вариант с точками и вариант без точек для доступного ввода."
-  ]
+  ],
+  "title_en": "Hiragana from scratch",
+  "description_en": "An interactive course for complete beginners based on the official Flash Kanji PDF.",
+  "sources_en": [
+    "Sources and licenses",
+    "The text, lesson structure, example exercises, and Russian explanations",
+    "were created specifically for Flash Kanji. Factual information was cross-checked against the",
+    "online sources listed. Other authors' pages and exercises were not",
+    "copied word for word.",
+    "Source",
+    "How it was used",
+    "Link",
+    "The Japan Foundation -",
+    "MARUGOTO Plus, Hiragana",
+    "Character chart, stroke-order animations, and",
+    "basic words.",
+    "https://a1.marugotoweb.jp/en/hiragana",
+    ".php",
+    "The Japan Foundation - IRODORI",
+    "Starter-level teaching structure and",
+    "resource lists.",
+    "https://www.irodori.jpf.go.jp/en/resourc",
+    "es.html",
+    "MARUGOTO-NO-KOTOBA",
+    "Long vowels, doubled consonants, and",
+    "romaji.",
+    "https://words.marugotoweb.jp/static_co",
+    "ntents/sp/about/about.php?lang=en",
+    "Agency for Cultural Affairs -",
+    "現代仮名遣い",
+    "Particles を, は, へ and exceptions with ぢ, づ, おお.",
+    "https://www.bunka.go.jp/kokugo_nihon",
+    "go/sisaku/joho/joho/kijun/naikaku/gend",
+    "aikana/honbun_dai2.html",
+    "Tae Kim - Hiragana",
+    "Additional cross-checking of yōon, small っ, and",
+    "long vowels.",
+    "https://guidetojapanese.org/learn/gram",
+    "mar/hiragana",
+    "KanjiVG by Ulrich Apel and",
+    "contributors",
+    "Stroke-order diagrams. CC BY-SA 3.0 license.",
+    "https://github.com/KanjiVG/kanjivg",
+    "Flash Kanji repository",
+    "Logo, palette, and educational images of",
+    "Eva.",
+    "https://github.com/Eplayrus/flashkanji",
+    "Flash Kanji",
+    "Project website.",
+    "https://flashkanji.space/",
+    "Diagram license",
+    "Stroke-order diagrams are reproduced from KanjiVG. Copyright Ulrich Apel and contributors.",
+    "KanjiVG is distributed under the Creative Commons Attribution-ShareAlike 3.0 license.",
+    "https://creativecommons.org/licenses/by-sa/3.0/.",
+    "Sources checked: August 14, 2026. Japanese words are provided for educational purposes. Meanings may depend on",
+    "context and accent."
+  ],
+  "content_adaptations_en": [
+    "Printed writing practice has been adapted as a manual web activity without automatic handwriting assessment.",
+    "Mora-marking tasks accept both dotted and undotted answers for accessible input."
+  ],
+  "keys_en": {
+    "sections": {
+      "Lesson 1.A": {
+        "1": "ai",
+        "2": "ao",
+        "3": "ie",
+        "4": "ue",
+        "5": "e",
+        "6": "au"
+      },
+      "Lesson 1.B": {
+        "1": "あい",
+        "2": "あお",
+        "3": "いえ",
+        "4": "うえ",
+        "5": "え",
+        "6": "あう"
+      },
+      "Lesson 1.C": {
+        "1": "い",
+        "2": "お",
+        "3": "え",
+        "4": "え",
+        "5": "え"
+      },
+      "Lesson 1.D": {
+        "1": "あ・い",
+        "2": "あ・お",
+        "3": "い・え",
+        "4": "う・え",
+        "5": "え",
+        "53": ""
+      },
+      "Lesson 2.A": {
+        "1": "asa",
+        "2": "isu",
+        "3": "kao",
+        "4": "kasa",
+        "5": "sushi",
+        "6": "soko"
+      },
+      "Lesson 2.B": {
+        "1": "すし",
+        "2": "そこ",
+        "3": "さけ",
+        "4": "せかい",
+        "5": "おかし",
+        "6": "すき"
+      },
+      "Lesson 2.C": {
+        "1": "さ",
+        "2": "す",
+        "3": "お",
+        "4": "さ",
+        "5": "し"
+      },
+      "Lesson 2.D": {
+        "1": "あ・さ",
+        "2": "い・す",
+        "3": "か・お",
+        "4": "か・さ",
+        "5": "す・し"
+      },
+      "Lesson 3.A": {
+        "1": "neko",
+        "2": "inu",
+        "3": "tako",
+        "4": "tsuki",
+        "5": "te",
+        "6": "natsu",
+        "54": ""
+      },
+      "Lesson 3.B": {
+        "1": "て",
+        "2": "なつ",
+        "3": "にく",
+        "4": "した",
+        "5": "ちかい",
+        "6": "おなか"
+      },
+      "Lesson 3.C": {
+        "1": "こ",
+        "2": "ぬ",
+        "3": "こ",
+        "4": "き",
+        "5": "て"
+      },
+      "Lesson 3.D": {
+        "1": "ね・こ",
+        "2": "い・ぬ",
+        "3": "た・こ",
+        "4": "つ・き",
+        "5": "て"
+      },
+      "Lesson 4.A": {
+        "1": "hana",
+        "2": "hito",
+        "3": "fune",
+        "4": "hoshi",
+        "5": "mimi",
+        "6": "mushi"
+      },
+      "Lesson 4.B": {
+        "1": "みみ",
+        "2": "むし",
+        "3": "あめ",
+        "4": "もも",
+        "5": "うみ",
+        "6": "はこ",
+        "55": ""
+      },
+      "Lesson 4.C": {
+        "1": "な",
+        "2": "と",
+        "3": "ね",
+        "4": "し",
+        "5": "み"
+      },
+      "Lesson 4.D": {
+        "1": "は・な",
+        "2": "ひ・と",
+        "3": "ふ・ね",
+        "4": "ほ・し",
+        "5": "み・み"
+      },
+      "Lesson 5.A": {
+        "1": "yama",
+        "2": "yuki",
+        "3": "yoru",
+        "4": "sakura",
+        "5": "tori",
+        "6": "kuruma"
+      },
+      "Lesson 5.B": {
+        "1": "くるま",
+        "2": "これ",
+        "3": "しろ",
+        "4": "わたし",
+        "5": "にほん",
+        "6": "ほんを よむ"
+      },
+      "Lesson 5.C": {
+        "1": "ま",
+        "2": "き",
+        "3": "る",
+        "4": "く",
+        "5": "り",
+        "56": ""
+      },
+      "Lesson 5.D": {
+        "1": "や・ま",
+        "2": "ゆ・き",
+        "3": "よ・る",
+        "4": "さ・く・ら",
+        "5": "と・り"
+      },
+      "Lesson 6.A": {
+        "1": "kagi",
+        "2": "mizu",
+        "3": "kaze",
+        "4": "kudamono",
+        "5": "denwa",
+        "6": "gohan",
+        "7": "buta",
+        "8": "taberu",
+        "9": "pikapika",
+        "10": "pokapoka"
+      },
+      "Lesson 6.B": {
+        "1": "かぎ",
+        "2": "みず",
+        "3": "かぜ",
+        "4": "くだもの",
+        "5": "でんわ",
+        "6": "ごはん",
+        "7": "ぶた",
+        "8": "たべる"
+      },
+      "Lesson 6.C": {
+        "1": "が",
+        "2": "ざ",
+        "3": "じ",
+        "4": "だ",
+        "5": "で",
+        "6": "ば",
+        "7": "ぶ",
+        "8": "ぺ",
+        "9": "ぽ",
+        "10": "ぎ",
+        "57": ""
+      },
+      "Lesson 7.A": {
+        "1": "きゃ",
+        "2": "しゃ",
+        "3": "しゅ",
+        "4": "りょ",
+        "5": "ちゃ",
+        "6": "にゃ",
+        "7": "ぎゃ",
+        "8": "じゅ",
+        "9": "ひゃ",
+        "10": "ぴょ (twice)"
+      },
+      "Lesson 7.B": {
+        "1": "きゃ・く",
+        "2": "しゃ・し・ん",
+        "3": "しゅ・み",
+        "4": "りょ・か・ん",
+        "5": "お・ちゃ",
+        "6": "にゃ・ん・こ",
+        "7": "ぎゃ・く",
+        "8": "じゅ・ん・ば・ん"
+      },
+      "Lesson 7.C": {
+        "1": "きゃ",
+        "2": "しゅ",
+        "3": "ちょ",
+        "4": "りゃ",
+        "5": "ぎゅ",
+        "6": "じょ",
+        "7": "びゃ",
+        "8": "ぴょ"
+      },
+      "Lesson 7.D": {
+        "1": "きゃく",
+        "2": "しゃしん",
+        "3": "しゅみ",
+        "4": "りょかん",
+        "5": "おちゃ",
+        "6": "にゃんこ",
+        "7": "ぎゃく",
+        "8": "ひゃく",
+        "58": ""
+      },
+      "Lesson 8.A": {
+        "1": "",
+        "2": "",
+        "3": "",
+        "4": "",
+        "5": "",
+        "6": "",
+        "7": "",
+        "8": "",
+        "9": "",
+        "10": ""
+      },
+      "Lesson 8.B": {
+        "1": "きって",
+        "2": "がっき",
+        "3": "ざっし",
+        "4": "きっぷ",
+        "5": "ちょっと",
+        "6": "けっこん",
+        "7": "まっすぐ",
+        "8": "ゆっくり",
+        "9": "けっか",
+        "10": "にっき"
+      },
+      "Lesson 8.C": {
+        "1": "き・っ・て",
+        "2": "が・っ・き",
+        "3": "ざ・っ・し",
+        "4": "き・っ・ぷ",
+        "5": "ちょ・っ・と",
+        "6": "け・っ・こ・ん",
+        "7": "ま・っ・す・ぐ",
+        "8": "ゆ・っ・く・り",
+        "59": ""
+      },
+      "Lesson 8.D": {
+        "1": "きって",
+        "2": "さっか",
+        "3": "きっぷ",
+        "4": "ちょっと",
+        "5": "にっき",
+        "6": "ゆっくり"
+      },
+      "Lesson 9.A": {
+        "1": "okaasan",
+        "2": "oniisan",
+        "3": "sensee",
+        "4": "tokee",
+        "5": "kookoo",
+        "6": "kyoo",
+        "7": "kuuki",
+        "8": "ookii",
+        "9": "eega",
+        "10": "yuumee"
+      },
+      "Lesson 9.B": {
+        "1": "おかあさん",
+        "2": "おにいさん",
+        "3": "せんせい",
+        "4": "とけい",
+        "5": "こうこう",
+        "6": "きょう",
+        "7": "くうき",
+        "8": "おおきい",
+        "9": "えいが",
+        "10": "ゆうめい"
+      },
+      "Lesson 9.C": {
+        "1": "ここ",
+        "2": "こうこう",
+        "3": "おばさん",
+        "4": "おばあさん",
+        "5": "おおきい",
+        "6": "せんせい",
+        "7": "くうき",
+        "8": "きょう",
+        "60": ""
+      },
+      "Lesson 9.D": {
+        "1": "お・か・あ・さ・ん (5)",
+        "2": "お・に・い・さ・ん (5)",
+        "3": "せ・ん・せ・い (4)",
+        "4": "と・け・い (3)",
+        "5": "こ・う・こ・う (4)",
+        "6": "きょ・う (2)",
+        "7": "く・う・き (3)",
+        "8": "お・お・き・い (4)"
+      },
+      "Lesson 10.A": {
+        "1": "wa",
+        "2": "e",
+        "3": "o",
+        "4": "wa",
+        "5": "e",
+        "6": "o"
+      },
+      "Lesson 10.B": {
+        "1": "は",
+        "2": "へ",
+        "3": "を",
+        "4": "は",
+        "5": "へ",
+        "6": "を"
+      },
+      "Lesson 10.C": {
+        "1": "きゃ",
+        "2": "しゅ",
+        "3": "ちょ",
+        "4": "きって",
+        "5": "がっこう",
+        "6": "りょこう",
+        "7": "びょういん",
+        "8": "にゃんこ",
+        "9": "ゆうめい",
+        "10": "せんせい",
+        "61": ""
+      },
+      "Lesson 10.D": {
+        "1": "わたしは がくせいです。",
+        "2": "ねこを みます。",
+        "3": "えきへ いきます。",
+        "4": "これは ほんです。",
+        "5": "おちゃを のみます。"
+      },
+      "Reading 1": {
+        "1": "In the morning I get up at six o'clock. I drink water and eat rice. The cat is by the window. The weather is good outside.",
+        "2": "Water.",
+        "3": "Rice.",
+        "4": "By the window.",
+        "5": "Particle は. Translation of text 1"
+      },
+      "Reading 2": {
+        "1": "Today I am going to the station with a friend. There is a ticket and water in the small bag. We take photographs at the station.",
+        "2": "With a friend.",
+        "3": "A ticket and water.",
+        "4": "They take photographs.",
+        "5": "Particle へ. Translation of text 2"
+      },
+      "Reading 3": {
+        "1": "It is a rainy day. It is dark outside and the wind is strong. I read a book at home. I also drink warm tea.",
+        "2": "At home.",
+        "3": "A book.",
+        "4": "Warm tea.",
+        "5": "ほんを. Translation of text 3",
+        "62": ""
+      },
+      "Reading 4": {
+        "1": "I study Japanese every day. I read new words and write them in hiragana. When it is difficult, I review them slowly.",
+        "2": "He reads and writes them down.",
+        "3": "In hiragana.",
+        "4": "He reviews slowly.",
+        "5": "ゆっくり. Translation of text 4"
+      },
+      "Reading 5": {
+        "1": "On Sunday, my friend and I take a short trip. We get on the train early in the morning. We get off near the mountains and take many photographs.",
+        "2": "By train.",
+        "3": "Near the mountains.",
+        "4": "They take many photographs.",
+        "5": "りょ and しゃ. Translation of text 5"
+      },
+      "Assessment A": {
+        "1": "a",
+        "2": "ki",
+        "3": "shi",
+        "4": "tsu",
+        "5": "nu",
+        "6": "fu",
+        "7": "me",
+        "8": "yu",
+        "9": "ri",
+        "10": "o",
+        "11": "n",
+        "12": "ga",
+        "13": "ji",
+        "14": "pi",
+        "15": "kya",
+        "16": "shu",
+        "17": "cho",
+        "18": "a pause before the following consonant",
+        "63": ""
+      },
+      "Assessment B": {
+        "1": "あ",
+        "2": "こ",
+        "3": "せ",
+        "4": "ち",
+        "5": "ね",
+        "6": "ほ",
+        "7": "む",
+        "8": "よ",
+        "9": "る",
+        "10": "わ",
+        "11": "ん",
+        "12": "げ",
+        "13": "ず",
+        "14": "ぽ",
+        "15": "りゃ",
+        "16": "ぎゅ",
+        "17": "じょ",
+        "18": "きって",
+        "19": "がっこう",
+        "20": "びょういん"
+      },
+      "Assessment C": {
+        "1": "sakura",
+        "2": "nihon",
+        "3": "denwa",
+        "4": "shashin",
+        "5": "ryokoo",
+        "6": "zasshi",
+        "7": "yukkuri",
+        "8": "sensee",
+        "9": "ookii",
+        "10": "gyuunyuu",
+        "11": "kyoo",
+        "12": "chotto",
+        "64": ""
+      },
+      "Assessment D": {
+        "1": "きゅう",
+        "2": "しゃしん",
+        "3": "きって",
+        "4": "がっこう",
+        "5": "せんせい",
+        "6": "おおきい",
+        "7": "りょこう",
+        "8": "ちょっと",
+        "9": "びょういん",
+        "10": "ゆっくり"
+      },
+      "Assessment E": {
+        "1": "Sunday.",
+        "2": "He gets up slowly.",
+        "3": "Tea.",
+        "4": "With a friend.",
+        "5": "A short one.",
+        "6": "He takes many photographs.",
+        "7": "ゆっくり.",
+        "8": "りょ and しゃ."
+      },
+      "Assessment E - segmentation": {
+        "1": "きょうは にちようびです。あさ、ゆっくり おきて、おちゃを のみます。それから、ともだちと えきへ いきます。ちいさな りょこうですが、しゃしんを たくさん とります。",
+        "65": ""
+      }
+    }
+  }
 }

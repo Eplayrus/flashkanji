@@ -186,8 +186,9 @@ async function main() {
     if (pathname.startsWith("/ru/kanji/")) {
       assert(!/family name, surname|disarm, dismantle|abandon, discard|contract, reduce/i.test(stripHtml(html)), `${file}: Russian kanji page exposes English fallback`);
     }
-    if (pathname.startsWith("/en/kanji/")) {
-      assert(!/[А-Яа-яЁё]{3,}/.test(stripHtml(html)), `${file}: English kanji page exposes Russian fallback`);
+    if (pathname.startsWith("/en/")) {
+      assert(!/[\u0400-\u04ff]/u.test(html), `${file}: English page exposes Cyrillic source text or metadata`);
+      assert(!/href="[^"\s]*index\.html#/i.test(html), `${file}: English app link does not explicitly select English`);
     }
   }
   for (const [pathname, { file, html }] of htmlByPath.entries()) validateHreflang(pathname, html, file, htmlByPath);

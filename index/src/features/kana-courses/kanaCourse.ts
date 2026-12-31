@@ -293,3 +293,37 @@ function mergeProgressMap<T>(value: unknown, mapper: (item: unknown) => T): Reco
   if (!value || typeof value !== "object") return {};
   return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, mapper(item)]));
 }
+
+// English content is an overlay on the original course. Keep raw body lines
+// for the existing section parser, and never modify its canonical source data.
+const localizedKanaCache = new WeakMap<object, unknown>();
+const kanaOverlayKeys = ["title","description","label","instruction","prompt","solution","sources","content_adaptations","revision","keys"] as const;
+export function localizeKanaContent<T>(value: T, language: string): T {
+  if (language !== "en" || !value || typeof value !== "object") return value;
+  const cached = localizedKanaCache.get(value);
+  if (cached) return cached as T;
+  if (Array.isArray(value)) {
+    const projected = value.map(item => localizeKanaContent(item,language));
+    localizedKanaCache.set(value,projected);
+    return projected as T;
+  }
+  const source = value as Record<string,unknown>;
+  const projected:Record<string,unknown> = Object.fromEntries(Object.entries(source).map(([key,item])=>[key,localizeKanaContent(item,language)]));
+  for (const key of kanaOverlayKeys) {
+    const candidate=source[key+"_en"];
+    if (typeof candidate==="string" && candidate.trim() && typeof source[key]==="string") projected[key]=candidate;
+    else if (Array.isArray(candidate) && Array.isArray(source[key]) && candidate.length===source[key].length) projected[key]=candidate;
+  }
+  // Existing accepted answers remain valid after switching locale. Additional
+  // reviewed English equivalents are accepted without changing task identities.
+  if(Array.isArray(source.accepted_answers_en)&&Array.isArray(source.accepted_answers)){
+    projected.accepted_answers=[...new Set([...source.accepted_answers_en,...source.accepted_answers])];
+  }
+  localizedKanaCache.set(value,projected);
+  return projected as T;
+}
+export function kanaDisplayBody(value: {body?:unknown[];body_en?:unknown[]}, language:string): string[] {
+  const raw=Array.isArray(value.body)?value.body:[];
+  const english=language==="en"&&Array.isArray(value.body_en)&&value.body_en.length===raw.length?value.body_en:null;
+  return raw.map((line,index)=>String(english?.[index]||line||""));
+}

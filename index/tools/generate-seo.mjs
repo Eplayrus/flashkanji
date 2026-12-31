@@ -182,8 +182,8 @@ function relativeCss(depth = 0) {
   return `${"../".repeat(depth)}seo-page.css`;
 }
 
-function relativeApp(depth = 0, hash = "#home") {
-  return `${"../".repeat(depth)}index.html${hash}`;
+function relativeApp(depth = 0, hash = "#home", locale = "ru") {
+  return `${"../".repeat(depth)}index.html${locale === "en" ? "?lang=en" : ""}${hash}`;
 }
 
 function relativeDownload(depth = 0) {
@@ -229,13 +229,13 @@ function layout({ locale, title, description, pathname, indexable, depth, altern
 <body>
   <div class="seo-bg" aria-hidden="true"></div>
   <header class="seo-header">
-    <a class="seo-brand" href="${esc(relativeApp(depth, "#home"))}" aria-label="Flash Kanji">
+    <a class="seo-brand" href="${esc(relativeApp(depth, "#home", locale))}" aria-label="Flash Kanji">
       <img src="${esc(`${"../".repeat(depth)}assets/brand/flash-kanji-logo.webp`)}" alt="Flash Kanji" />
     </a>
     <nav class="seo-nav" aria-label="SEO navigation">
       <a href="${esc(`${"../".repeat(depth)}ru/`)}">RU</a>
       <a href="${esc(`${"../".repeat(depth)}en/`)}">EN</a>
-      <a href="${esc(relativeApp(depth, copy.appHash))}">${esc(copy.app)}</a>
+      <a href="${esc(relativeApp(depth, copy.appHash, locale))}">${esc(copy.app)}</a>
     </nav>
   </header>
   <main class="seo-main">
@@ -294,12 +294,13 @@ function examplesHtml(card, locale) {
   const examples = Array.isArray(card.examples) ? card.examples.slice(0, 4) : [];
   if (!examples.length) return "";
   return `<section class="seo-card"><h2>${esc(COPY[locale].examples)}</h2><ul class="seo-list">${examples.map((example) => {
+    const enTranslation = clean(example.translation_en || example.translation || "");
     const translation = locale === "en"
-      ? clean(example.translation_en || example.translation || "")
+      ? (enTranslation && !/[\u0400-\u04ff]/u.test(enTranslation) ? enTranslation : "English translation pending.")
       : locale === "ru"
         ? clean(example.translation_ru || example.translation || COPY.ru.meaningMissing)
         : COPY.es.meaningMissing;
-    return `<li><strong>${esc(example.word || card.kanji)}</strong><span>${esc(example.reading || "")}</span><small>${esc(translation)}</small></li>`;
+    return `<li><strong>${esc((locale === "en" ? example.wordEn || example.word : example.word) || card.kanji)}</strong><span>${esc(example.reading || "")}</span><small>${esc(translation)}</small></li>`;
   }).join("")}</ul></section>`;
 }
 
@@ -400,7 +401,7 @@ async function writeLocalizedHome(locale, textbooks, kanaCourses) {
     <h1 class="seo-title">${esc(copy.homeTitle.replace(/^Flash Kanji —\s*/, ""))}</h1>
     <p class="seo-description">${esc(copy.homeDescription)}</p>
     <div class="seo-actions">
-      <a class="seo-button primary" href="${esc(relativeApp(1, "#home"))}">${esc(copy.app)}</a>
+      <a class="seo-button primary" href="${esc(relativeApp(1, "#home", locale))}">${esc(copy.app)}</a>
       <a class="seo-button" href="textbooks/">${esc(copy.textbooks)}</a>
       <a class="seo-button" href="kanji/">${esc(copy.kanjiHubTitle)}</a>
     </div>
@@ -490,7 +491,7 @@ async function writeTextbookLevel(locale, textbook) {
       ${counts.readingCount ? `<span class="seo-pill">${counts.readingCount} ${esc(copy.reading)}</span>` : ""}
       ${counts.listeningCount ? `<span class="seo-pill">${counts.listeningCount} ${esc(copy.listening)}</span>` : ""}
     </div>
-    <div class="seo-actions"><a class="seo-button primary" href="${esc(relativeApp(3, `#textbooks/${level}`))}">${esc(copy.app)}</a></div>
+    <div class="seo-actions"><a class="seo-button primary" href="${esc(relativeApp(3, `#textbooks/${level}`, locale))}">${esc(copy.app)}</a></div>
   </section>
   <section class="seo-card"><h2>${esc(copy.lessons)}</h2><ul class="seo-list">${lessons.map((lesson) => `<li><strong>${esc(localizedValue(lesson.title, locale, lesson.id))}</strong><span>${esc(localizedValue(lesson.goal || lesson.theme, locale, ""))}</span></li>`).join("")}</ul></section>`;
   await writeText(path.join(PUBLIC_DIR, localeByCode(state.registry, locale).urlSegment, "textbooks", textbook.level, "index.html"), layout({
@@ -540,15 +541,15 @@ async function writeKanaCoursePage(locale, course) {
       <span class="seo-pill">${stats.taskCount} ${esc(copy.tasks)}</span>
     </div>
     <div class="seo-actions">
-      <a class="seo-button primary" href="${esc(relativeApp(3, `#textbooks/${course.slug}`))}">${esc(copy.openCourse)}</a>
-      <a class="seo-button" href="${esc(`${"../".repeat(3)}${pdfUrl}`)}" download>${esc(copy.sourcePdf)}</a>
+      <a class="seo-button primary" href="${esc(relativeApp(3, `#textbooks/${course.slug}`, locale))}">${esc(copy.openCourse)}</a>
+      <a class="seo-button" href="${esc(`${"../".repeat(3)}${pdfUrl}`)}" download>${esc(locale==="en" ? course.source?.pdf_label_en || "Original PDF (Russian edition)" : copy.sourcePdf)}</a>
     </div>
   </section>
   <section class="seo-card">
     <h2>${esc(copy.kanaSigns)}</h2>
     <p class="seo-description" lang="ja">${visibleCharacters.map((item) => esc(item.kana)).join(" ")}</p>
   </section>
-  <section class="seo-card"><h2>${esc(copy.lessons)}</h2><ul class="seo-list">${lessons.map((lesson) => `<li><strong>${esc(lesson.title || lesson.id)}</strong><span>${esc(clean((lesson.body || []).slice(0, 2).join(" ")))}</span></li>`).join("")}</ul></section>`;
+  <section class="seo-card"><h2>${esc(copy.lessons)}</h2><ul class="seo-list">${lessons.map((lesson) => `<li><strong>${esc((locale === "en" ? lesson.title_en || lesson.title : lesson.title) || lesson.id)}</strong><span>${esc(clean((locale === "en" ? lesson.body_en || lesson.body : lesson.body || []).slice(0,2).join(" ")))}</span></li>`).join("")}</ul></section>`;
   await writeText(path.join(PUBLIC_DIR, localeByCode(state.registry, locale).urlSegment, "textbooks", course.slug, "index.html"), layout({
     locale,
     title,
@@ -631,7 +632,7 @@ async function writeKanjiPage(locale, card) {
     <h1 class="seo-title">${esc(meaning)}</h1>
     <p class="seo-description">${esc(copy.readings)}: <span lang="ja">${esc(readingsText(card))}</span></p>${indexable ? "" : `
     <p class="seo-alert">${esc(copy.editorialPending)}</p>`}
-    <div class="seo-actions"><a class="seo-button primary" href="${esc(relativeApp(3, `#kanji/${encodeURIComponent(card.kanji)}`))}">${esc(copy.app)}</a></div>
+    <div class="seo-actions"><a class="seo-button primary" href="${esc(relativeApp(3, `#kanji/${encodeURIComponent(card.kanji)}`, locale))}">${esc(copy.app)}</a></div>
   </article>
   ${examplesHtml(card, locale)}`;
   const alternates = indexable ? kanjiAlternates(card) : [];
@@ -677,7 +678,7 @@ function downloadPage(locale, pathname, depth, indexable) {
     <p class="seo-description">${esc(copy.downloadDescription)}</p>
     <div class="seo-actions">
       <a class="seo-button primary" href="${esc(relativeDownload(depth))}" download="flash-kanji-android.apk">${esc(copy.download)}</a>
-      <a class="seo-button" href="${esc(relativeApp(depth, "#home"))}">${esc(copy.app)}</a>
+      <a class="seo-button" href="${esc(relativeApp(depth, "#home", locale))}">${esc(copy.app)}</a>
     </div>
     <p class="seo-muted">Android 8.0+ · APK · Flash Kanji</p>
   </section>

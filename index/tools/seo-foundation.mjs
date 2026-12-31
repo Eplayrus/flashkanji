@@ -26,7 +26,8 @@ export async function writeText(file, content) {
 
 export async function safeRemoveInsidePublic(relativePath) {
   const target = path.resolve(PUBLIC_DIR, relativePath);
-  if (!target.startsWith(PUBLIC_DIR)) throw new Error(`Refusing to remove outside public: ${target}`);
+  const relative = path.relative(PUBLIC_DIR, target);
+  if (!relative || relative.startsWith(".."+path.sep) || relative === ".." || path.isAbsolute(relative)) throw new Error(`Refusing to remove outside public: ${target}`);
   await rm(target, { recursive: true, force: true });
 }
 

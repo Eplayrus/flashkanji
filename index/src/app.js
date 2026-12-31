@@ -7,6 +7,8 @@ import { buildKanjiSpeechItems, pickKanjiSpeechItem, speakJapaneseReading } from
 import {
     ensureKanaCourseProgress,
     isKanaCourseSlug,
+    localizeKanaContent,
+    kanaDisplayBody,
     kanaReviewProgress,
     mergeKanaProgress,
     normalizeKanaAnswer,
@@ -468,6 +470,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
     const app = $("#app");
     const DEFAULT_DOCUMENT_TITLE = document.title || "Flash Kanji";
+    const originalRouteMeta = Object.fromEntries(["description","twitter:title","twitter:description"].map(name => [name,document.querySelector(`meta[name="${name}"]`)?.content || ""]));
+    const originalOpenGraph = Object.fromEntries(["og:title","og:description","og:locale"].map(name => [name,document.querySelector(`meta[property="${name}"]`)?.content || ""]));
     const importInput = $("#progressImport");
     const STUDY_SCROLL_POLICY = Object.freeze({
         TOP: "top",
@@ -570,6 +574,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         else
             app.setAttribute("aria-busy", "true");
         state.progress = loadProgress();
+        applyExplicitLocaleFromUrl();
         syncUxSoundSettings();
         syncHeaderSoundButton();
         installAudioUnlockListeners();
@@ -1814,7 +1819,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 titleRu: String(item.titleRu || item.ruTitle || item.title_ru || "").trim(),
                 titleEn: String(item.titleEn || item.enTitle || item.title_en || "").trim(),
                 ru: String(item.ru || item.translationRu || item.translation_ru || "").trim(),
-                en: String(item.en || item.translationEn || item.translation_en || "").trim()
+                en: String(item.en || item.translationEn || item.translation_en || "").trim(),
+                genreEn: String(item.genreEn || "").trim(),
+                sourceEn: String(item.sourceEn || "").trim(),
+                goalEn: String(item.goalEn || "").trim()
             };
         });
         return result;
@@ -2435,6 +2443,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             pdfUrl: payload?.pdfUrl || "docs/flashkanji_N4_textbook_flashkanji_space.pdf",
             reviewPlan: Array.isArray(payload?.reviewPlan) ? payload.reviewPlan : [],
             n5Bridge: Array.isArray(payload?.n5Bridge) ? payload.n5Bridge.map(String).filter(Boolean) : [],
+            n5BridgeEn: Array.isArray(payload?.n5BridgeEn) ? payload.n5BridgeEn.map(String).filter(Boolean) : [],
             rewards: {
                 addToSrsXp: 5,
                 knowXp: 7,
@@ -2629,6 +2638,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             pdfUrl: payload?.pdfUrl || "docs/flashkanji_N3_textbook_flashkanji_space.pdf",
             reviewPlan: Array.isArray(payload?.reviewPlan) ? payload.reviewPlan : [],
             n5Bridge: Array.isArray(payload?.n5Bridge) ? payload.n5Bridge.map(String).filter(Boolean) : [],
+            n5BridgeEn: Array.isArray(payload?.n5BridgeEn) ? payload.n5BridgeEn.map(String).filter(Boolean) : [],
             rewards: {
                 addToSrsXp: 6,
                 knowXp: 8,
@@ -2864,6 +2874,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             pdfUrl: payload?.pdfUrl || "docs/flashkanji_N2_textbook_flashkanji_space.pdf",
             reviewPlan: Array.isArray(payload?.reviewPlan) ? payload.reviewPlan : [],
             n5Bridge: Array.isArray(payload?.n5Bridge) ? payload.n5Bridge.map(String).filter(Boolean) : [],
+            n5BridgeEn: Array.isArray(payload?.n5BridgeEn) ? payload.n5BridgeEn.map(String).filter(Boolean) : [],
             rewards: {
                 addToSrsXp: 7,
                 knowXp: 9,
@@ -3058,6 +3069,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             pdfUrl: payload?.pdfUrl || "docs/flashkanji_N1_textbook_flashkanji_space.pdf",
             reviewPlan: Array.isArray(payload?.reviewPlan) ? payload.reviewPlan : [],
             n5Bridge: Array.isArray(payload?.n5Bridge) ? payload.n5Bridge.map(String).filter(Boolean) : [],
+            n5BridgeEn: Array.isArray(payload?.n5BridgeEn) ? payload.n5BridgeEn.map(String).filter(Boolean) : [],
             rewards: {
                 addToSrsXp: 7,
                 knowXp: 9,
@@ -3427,6 +3439,18 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             evaRelationship: defaultEvaRelationship(),
             shop: { owned: [], equipped: {} }
         };
+    }
+    function applyExplicitLocaleFromUrl() {
+        const url = new URL(location.href);
+        const requested = url.searchParams.get("lang");
+        if (requested !== "en" && requested !== "ru") return;
+        state.progress.settings.language = requested;
+        state.progress.settings.languageAutoDetected = false;
+        state.progress.settings.languageManuallySelected = true;
+        url.searchParams.delete("lang");
+        // Preserve the selected lesson, other query parameters and existing
+        // progress. Language is an explicit user choice.
+        history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
     function loadProgress() {
         const fresh = defaultProgress();
@@ -5145,7 +5169,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function kanaHomeCourseItems() {
         const labels = kanaHomeLabels();
-        return (state.kanaCatalog?.courses || []).map((entry) => {
+        return localizeKanaContent(state.kanaCatalog?.courses || [],lang()).map((entry) => {
             const slug = String(entry.slug || "").toLowerCase();
             const course = kanaCourseData(slug);
             const progress = kanaCourseProgress(slug);
@@ -7043,7 +7067,16 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function syncRouteMeta() {
         if (state.route === NOT_FOUND_ROUTE)
             return;
-        document.title = DEFAULT_DOCUMENT_TITLE;
+        const english = lang() === "en";
+        const title = english ? "Flash Kanji - learn Japanese kanji through JLPT textbooks" : DEFAULT_DOCUMENT_TITLE;
+        const description = "Learn Japanese kanji through JLPT N5-N1, SRS review, writing practice, dictionary examples and daily learning goals.";
+        document.title = title;
+        setMetaTag("description", english ? description : originalRouteMeta.description);
+        setMetaTag("twitter:title", english ? title : originalRouteMeta["twitter:title"]);
+        setMetaTag("twitter:description", english ? description : originalRouteMeta["twitter:description"]);
+        for (const [name,text] of Object.entries(english ? {"og:title":title,"og:description":description,"og:locale":"en_US"} : originalOpenGraph)) {
+            document.querySelector(`meta[property="${name}"]`)?.setAttribute("content",text);
+        }
         setMetaTag("robots", "index, follow");
         setCanonicalHref("/");
     }
@@ -8058,6 +8091,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         window.setTimeout(() => element.classList.remove("is-focus-pulse"), 900);
     }
     function syncChrome() {
+        document.documentElement.lang = lang() === "en" ? "en" : "ru";
         $$(".nav-btn").forEach((button) => {
             const route = button.dataset.route;
             const active = route === state.route
@@ -8117,6 +8151,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         };
         document.querySelector(".app-sidebar")?.setAttribute("aria-label", labels.sidebar);
         document.querySelector(".sidebar-nav")?.setAttribute("aria-label", labels.sidebarNav);
+        document.querySelector(".bottom-nav")?.setAttribute("aria-label",ru ? "Основная навигация" : "Main navigation");
         document.querySelector(".sidebar-progress")?.setAttribute("aria-label", labels.progress);
         document.querySelector(".sidebar-user")?.setAttribute("aria-label", labels.profile);
         document.querySelector("#headerSocialActions")?.setAttribute("aria-label", labels.socialLinks);
@@ -11289,7 +11324,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             <span class="pill">${escapeHtml(localized(textbook.recommendedCycle || {}))}</span>
           </div>
           <div class="actions">
-            <a class="btn primary" href="${escapeAttr(textbook.pdfUrl || textbook.pdfFile || "")}" download="${escapeAttr((textbook.pdfFile || textbook.pdfUrl || "flashkanji-textbook.pdf").split("/").pop() || "flashkanji-textbook.pdf")}" target="_blank" rel="noopener">${escapeHtml(lang() === "ru" ? "Скачать PDF" : "Download PDF")}</a>
+            <a class="btn primary" href="${escapeAttr(textbook.pdfUrl || textbook.pdfFile || "")}" download="${escapeAttr((textbook.pdfFile || textbook.pdfUrl || "flashkanji-textbook.pdf").split("/").pop() || "flashkanji-textbook.pdf")}" target="_blank" rel="noopener">${escapeHtml(lang() === "ru" ? "Скачать PDF" : "Original PDF (Russian)")}</a>
             <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(lang() === "ru" ? "Все учебники" : "All textbooks")}</button>
           </div>
         </div>
@@ -11918,7 +11953,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 <span class="pill">${escapeHtml(localized(textbook.recommendedCycle || {}))}</span>
               </div>
               <div class="actions">
-                <a class="btn primary" href="${escapeAttr(textbook.pdfUrl || textbook.pdfFile || "")}" download="${escapeAttr((textbook.pdfFile || textbook.pdfUrl || "flashkanji-textbook.pdf").split("/").pop() || "flashkanji-textbook.pdf")}" target="_blank" rel="noopener">${escapeHtml(lang() === "ru" ? "Скачать PDF" : "Download PDF")}</a>
+                <a class="btn primary" href="${escapeAttr(textbook.pdfUrl || textbook.pdfFile || "")}" download="${escapeAttr((textbook.pdfFile || textbook.pdfUrl || "flashkanji-textbook.pdf").split("/").pop() || "flashkanji-textbook.pdf")}" target="_blank" rel="noopener">${escapeHtml(lang() === "ru" ? "Скачать PDF" : "Original PDF (Russian)")}</a>
                 <button class="btn ghost" type="button" data-action="open-jlpt-lesson" data-jlpt="${escapeAttr(lesson.jlpt)}">${escapeHtml(lang() === "ru" ? "К уроку" : "Go to lesson")}</button>
               </div>
             </div>
@@ -11998,13 +12033,13 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 title: "Flash Kanji Textbooks",
                 description: "Choose a kana course from zero or continue JLPT N5-N1 textbooks.",
                 open: "Open page",
-                pdf: "Download PDF",
+                pdf: "Original PDF (Russian)",
                 study: "Go to lessons",
-                kanaBadge: "Russian course",
+                kanaBadge: "Kana course",
                 kanaMeta: "characters",
                 kanaTasks: "tasks"
             };
-        const kanaCards = (state.kanaCatalog?.courses || []).map((course) => `
+        const kanaCards = localizeKanaContent(state.kanaCatalog?.courses || [],lang()).map((course) => `
             <article class="textbook-card kana-textbook-card is-unlocked" id="textbook-${escapeAttr(course.slug)}">
               <div class="textbook-cover-wrap kana-cover-wrap">
                 <div class="kana-cover-symbol" aria-hidden="true">${escapeHtml(course.native_title)}</div>
@@ -12020,7 +12055,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 </div>
                 <div class="textbook-actions">
                   <a class="btn primary" href="#textbooks/${escapeAttr(course.slug)}">${escapeHtml(labels.open)}</a>
-                  <a class="btn ghost" href="${escapeAttr(course.pdf_url)}" download="${escapeAttr((course.pdf_url || "").split("/").pop() || `${course.slug}.pdf`)}" target="_blank" rel="noopener" data-action="kana-download-pdf" data-course="${escapeAttr(course.slug)}">${escapeHtml(labels.pdf)}</a>
+                  <a class="btn ghost" href="${escapeAttr(course.pdf_url)}" download="${escapeAttr((course.pdf_url || "").split("/").pop() || `${course.slug}.pdf`)}" target="_blank" rel="noopener" data-action="kana-download-pdf" data-course="${escapeAttr(course.slug)}">${escapeHtml(lang()==="en" ? course.pdf_label_en || "Original PDF (Russian edition)" : labels.pdf)}</a>
                 </div>
               </div>
             </article>
@@ -12178,7 +12213,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             : {
                 title: "Textbook page",
                 back: "All textbooks",
-                pdf: "Download PDF",
+                pdf: "Original PDF (Russian)",
                 lessonPage: "Lesson page",
                 openLesson: "Open lesson",
                 outline: "Inside the textbook",
@@ -12315,7 +12350,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           </div>
           <div class="actions">
             <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(labels.back)}</button>
-            ${textbook?.pdfUrl || textbook?.pdfFile ? `<a class="btn ghost" href="${escapeAttr(textbook.pdfUrl || textbook.pdfFile)}" target="_blank" rel="noopener">${escapeHtml(lang() === "ru" ? "PDF-учебник" : "PDF textbook")}</a>` : ""}
+            ${textbook?.pdfUrl || textbook?.pdfFile ? `<a class="btn ghost" href="${escapeAttr(textbook.pdfUrl || textbook.pdfFile)}" target="_blank" rel="noopener">${escapeHtml(lang() === "ru" ? "PDF-учебник" : "Original PDF (Russian)")}</a>` : ""}
           </div>
         </div>
         <article class="n5-hero n1-hero">
@@ -12440,14 +12475,14 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 allTextbooks: "All textbooks",
                 start: "Start course",
                 continue: "Continue",
-                downloadPdf: "Download PDF",
+                downloadPdf: "Original PDF (Russian)",
                 reference: "Reference",
                 lessons: "Lessons",
                 practice: "Reading practice",
                 final: "Final test",
                 review: "Review",
                 sources: "Sources",
-                russianCourse: "Russian course",
+                russianCourse: "Kana course",
                 showRomaji: "Show romaji",
                 hideRomaji: "Hide romaji",
                 check: "Check",
@@ -12546,7 +12581,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           </div>
           <div class="actions">
             <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(labels.allTextbooks)}</button>
-            <a class="btn ghost" href="${escapeAttr(entry.pdf_url)}" download="${escapeAttr((entry.pdf_url || "").split("/").pop() || "kana.pdf")}" target="_blank" rel="noopener">${escapeHtml(labels.downloadPdf)}</a>
+            <a class="btn ghost" href="${escapeAttr(entry.pdf_url)}" download="${escapeAttr((entry.pdf_url || "").split("/").pop() || "kana.pdf")}" target="_blank" rel="noopener">${escapeHtml(lang()==="en" ? entry.pdf_label_en || "Original PDF (Russian edition)" : labels.downloadPdf)}</a>
           </div>
         </div>
       </section>
@@ -12569,7 +12604,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           <div class="actions">
             <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(labels.allTextbooks)}</button>
             <a class="btn primary" href="#textbooks/${escapeAttr(course.slug)}/${escapeAttr(currentRoute)}">${escapeHtml(progress.currentRoute ? labels.continue : labels.start)}</a>
-            <a class="btn ghost" href="${escapeAttr(course.source.pdf_file)}" download="${escapeAttr((course.source.pdf_file || "").split("/").pop() || `${course.slug}.pdf`)}" target="_blank" rel="noopener" data-action="kana-download-pdf" data-course="${escapeAttr(course.slug)}">${escapeHtml(labels.downloadPdf)}</a>
+            <a class="btn ghost" href="${escapeAttr(course.source.pdf_file)}" download="${escapeAttr((course.source.pdf_file || "").split("/").pop() || `${course.slug}.pdf`)}" target="_blank" rel="noopener" data-action="kana-download-pdf" data-course="${escapeAttr(course.slug)}">${escapeHtml(lang()==="en" ? course.source?.pdf_label_en || "Original PDF (Russian edition)" : labels.downloadPdf)}</a>
           </div>
         </div>
         <article class="jlpt-textbook-hero kana-course-hero">
@@ -12577,7 +12612,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           <div class="jlpt-textbook-body">
             <span class="pill">${escapeHtml(labels.russianCourse)}</span>
             <h2>${escapeHtml(course.title)}</h2>
-            <p>${escapeHtml(course.reference?.body?.slice(0, 3).join(" ") || course.description)}</p>
+            <p>${escapeHtml(kanaDisplayBody(course.reference || {},lang()).slice(0,3).join(" ") || course.description)}</p>
             <div class="tag-row">
               <span class="pill">${escapeHtml(course.stats.lesson_count)} ${escapeHtml(labels.lessonsCount)}</span>
               <span class="pill">${escapeHtml(course.stats.base_character_count)} ${escapeHtml(labels.characters)}</span>
@@ -12645,7 +12680,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           <div class="lesson-card-main">
             <span class="pill">${escapeHtml(labels.practice)} ${escapeHtml(practice.order)}</span>
             <h3>${escapeHtml(practice.title)}</h3>
-            <p>${escapeHtml((practice.body || []).slice(0, 2).join(" "))}</p>
+            <p>${escapeHtml(kanaDisplayBody(practice,lang()).slice(0,2).join(" "))}</p>
             <div class="progress mini"><span style="width:${progressWidth(score, Math.max(1, total))}%"></span></div>
           </div>
           <a class="btn ghost" href="#textbooks/${escapeAttr(course.slug)}/${escapeAttr(practice.id)}">${escapeHtml(labels.practice)}</a>
@@ -12694,7 +12729,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     `;
     }
     function parseKanaLessonBody(lesson) {
-        const lines = (lesson.body || []).map((line) => String(line || "").trim()).filter(Boolean);
+        const source = lesson.body || [];
+        const translations = kanaDisplayBody(lesson,lang());
+        const pairs = source.map((line,index) => ({raw:String(line || "").trim(),display:String(translations[index] || line || "").trim()})).filter(item=>item.raw);
+        const lines = pairs.map(item=>item.raw), displayLines=pairs.map(item=>item.display);
         const goal = [];
         const explanations = [];
         const examples = { title: "", headers: [], rows: [] };
@@ -12711,7 +12749,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 i += 1;
                 while (i < lines.length && !/^Знаки урока$/i.test(lines[i])) {
                     if (!/^\d+$/.test(lines[i]))
-                        goal.push(lines[i]);
+                        goal.push(displayLines[i]);
                     i += 1;
                 }
                 continue;
@@ -12724,8 +12762,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 continue;
             }
             if (isExamples(line)) {
-                examples.title = line;
-                const rest = lines.slice(i + 1).filter((item) => !/^\d+$/.test(item));
+                examples.title = displayLines[i];
+                const rest = pairs.slice(i+1).filter(item=>!/^\d+$/.test(item.raw)).map(item=>item.display);
                 examples.headers = rest.slice(0, 3);
                 const cells = rest.slice(3);
                 for (let index = 0; index + 2 < cells.length; index += 3) {
@@ -12734,12 +12772,12 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 break;
             }
             if (isHeading(line)) {
-                const title = line;
+                const title = displayLines[i];
                 const body = [];
                 i += 1;
                 while (i < lines.length && !isHeading(lines[i])) {
                     if (!/^\d+$/.test(lines[i]))
-                        body.push(lines[i]);
+                        body.push(displayLines[i]);
                     i += 1;
                 }
                 if (body.length)
@@ -12753,7 +12791,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function renderKanaLessonHero(course, lesson, labels, sections, summary, total) {
         const score = Number(summary?.latestScore || 0);
         const percent = progressWidth(score, Math.max(1, total));
-        const goal = sections.goal.length ? sections.goal.join(" ") : (lesson.body || []).slice(0, 2).join(" ");
+        const goal = sections.goal.length ? sections.goal.join(" ") : kanaDisplayBody(lesson,lang()).slice(0,2).join(" ");
         return `
         <article class="kana-lesson-hero-card" aria-labelledby="kanaLessonTitle">
           <div class="kana-lesson-hero-copy">
@@ -12880,7 +12918,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             ${example ? `
               <div class="lesson-player-sentence kana-character-example">
                 <small>${escapeHtml(labels.exampleWord)}</small>
-                <strong lang="ja">${escapeHtml(example.word)}</strong>
+                <strong lang="ja">${escapeHtml(exampleWord(example))}</strong>
                 <p>${escapeHtml(example.reading)} · ${escapeHtml(example.meaning)}</p>
               </div>
             ` : ""}
@@ -12999,7 +13037,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           <div>
             <span class="pill">${escapeHtml(labels.practice)} ${escapeHtml(practice.order)}</span>
             <h2>${escapeHtml(practice.title)}</h2>
-            ${renderKanaBodySections(practice.body)}
+            ${renderKanaBodySections(kanaDisplayBody(practice,lang()))}
           </div>
         </article>
         ${practice.exercises.map((exercise) => renderKanaExerciseForm(course.slug, practice.id, "practice", exercise, labels)).join("")}
@@ -13015,7 +13053,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           <div>
             <span class="pill">${escapeHtml(labels.final)}</span>
             <h2>${escapeHtml(course.final_test.title)}</h2>
-            <p>${escapeHtml((course.final_test.body || []).slice(0, 4).join(" "))}</p>
+            <p>${escapeHtml(kanaDisplayBody(course.final_test,lang()).slice(0,4).join(" "))}</p>
           </div>
         </article>
         ${(course.final_test.sections || []).map((exercise) => renderKanaExerciseForm(course.slug, "final", "final", exercise, labels)).join("")}
@@ -13028,7 +13066,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         ${renderKanaPageHead(course, labels.reference, labels, "reference")}
         <article class="jlpt-section-card">
           <h2>${escapeHtml(course.reference.title)}</h2>
-          ${renderKanaBodySections(course.reference.body)}
+          ${renderKanaBodySections(kanaDisplayBody(course.reference,lang()))}
         </article>
         <div class="kana-table-grid">
           ${course.base_characters.map((item) => renderKanaCharacterButton(item)).join("")}
@@ -13044,7 +13082,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           <h2>${escapeHtml(labels.sourcePdf)}</h2>
           <p>SHA-256: <code>${escapeHtml(course.source.sha256)}</code></p>
           <p>${escapeHtml(course.source.publisher)} · ${escapeHtml(course.source.revision)} · ${escapeHtml(course.source.site)}</p>
-          <a class="btn primary" href="${escapeAttr(course.source.pdf_file)}" download="${escapeAttr((course.source.pdf_file || "").split("/").pop() || `${course.slug}.pdf`)}" target="_blank" rel="noopener">${escapeHtml(labels.downloadPdf)}</a>
+          <a class="btn primary" href="${escapeAttr(course.source.pdf_file)}" download="${escapeAttr((course.source.pdf_file || "").split("/").pop() || `${course.slug}.pdf`)}" target="_blank" rel="noopener">${escapeHtml(lang()==="en" ? course.source?.pdf_label_en || "Original PDF (Russian edition)" : labels.downloadPdf)}</a>
         </article>
         <article class="jlpt-section-card">
           <h2>${escapeHtml(labels.sources)}</h2>
@@ -14143,7 +14181,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         </dl>
         <div class="n5-word-list">
           ${examples.map((example) => `
-            <p><b>${escapeHtml(example.word)}</b><span>${escapeHtml(displayHiragana(example.reading || ""))} · ${escapeHtml(exampleTranslation(example))}</span></p>
+            <p><b>${escapeHtml(exampleWord(example))}</b><span>${escapeHtml(displayHiragana(example.reading || ""))} · ${escapeHtml(exampleTranslation(example))}</span></p>
           `).join("")}
         </div>
         <p class="n5-hint">${escapeHtml(hint)}</p>
@@ -14220,7 +14258,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
       <section class="page textbooks-page n5-course-page">
         <div class="section-head">
           <div>
-            <p class="eyebrow">JLPT N5 · Повторение</p>
+            <p class="eyebrow">JLPT N5 · ${escapeHtml(t("review"))}</p>
             <h1>${escapeHtml(labels.reviewTitle)}</h1>
             <p>${escapeHtml(labels.reviewDescription)}</p>
           </div>
@@ -14425,7 +14463,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             : {
                 title: "JLPT N5",
                 allTextbooks: "All textbooks",
-                pdf: "PDF textbook",
+                pdf: "Original PDF (Russian)",
                 kanji: "kanji",
                 courseMap: "Full interactive N5 textbook",
                 continue: "Continue",
@@ -14528,6 +14566,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 ru: String(data.titleRu || item?.title || "").trim(),
                 en: String(data.titleEn || item?.title || "").trim()
             },
+            genre: lang() === "en" ? String(data.genreEn || item?.genre || "") : String(item?.genre || ""),
+            source: lang() === "en" ? String(data.sourceEn || item?.source || "") : String(item?.source || ""),
+            goal: lang() === "en" ? String(data.goalEn || item?.goal || "") : String(item?.goal || ""),
             translation: {
                 ru: String(data.ru || "").trim(),
                 en: String(data.en || "").trim()
@@ -14654,12 +14695,12 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           <div class="tag-row compact-tags">
             <span class="pill">${escapeHtml(level)}</span>
             <span class="pill">${escapeHtml(index + 1)}</span>
-            ${item.genre ? `<span class="pill">${escapeHtml(item.genre)}</span>` : ""}
+            ${translation.genre ? `<span class="pill">${escapeHtml(translation.genre)}</span>` : ""}
           </div>
           <h3>${escapeHtml(item.title || `${level}-${index + 1}`)}</h3>
           ${translation.title.ru || translation.title.en ? `<p class="jlpt-reading-meta">${escapeHtml(localized(translation.title))}</p>` : ""}
-          ${item.goal ? `<p class="jlpt-reading-meta">${escapeHtml(labels.goal)}: ${escapeHtml(item.goal)}</p>` : ""}
-          ${item.source ? `<p class="jlpt-reading-meta">${escapeHtml(labels.source)}: ${escapeHtml(item.source)}</p>` : ""}
+          ${translation.goal ? `<p class="jlpt-reading-meta">${escapeHtml(labels.goal)}: ${escapeHtml(translation.goal)}</p>` : ""}
+          ${translation.source ? `<p class="jlpt-reading-meta">${escapeHtml(labels.source)}: ${escapeHtml(translation.source)}</p>` : ""}
         </div>
         <div class="jlpt-reading-text">${escapeHtml(item.text || "")}</div>
         ${renderJlptReadingTranslationPanel(item)}
@@ -14736,6 +14777,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             examples: []
         }, detail);
     }
+    function exampleWord(example) {
+        return lang() === "en" ? example?.wordEn || example?.word || "" : example?.word || "";
+    }
     function normalizedCardExamples(card, examples = []) {
         const list = (Array.isArray(examples) ? examples : []).slice(0, 3).map((example) => ({
             ...example,
@@ -14749,7 +14793,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return normalizedCardExamples(card, card.examples);
     }
     function n5CardHint(card, example) {
-        const word = example?.word || card.kanji;
+        const word = exampleWord(example) || card.kanji;
         const reading = displayHiragana(example?.reading || card.hiragana || "");
         return lang() === "ru"
             ? `Свяжи ${card.kanji} со значением «${cardMeaning(card)}» и сразу проговори слово: ${word}${reading ? ` (${reading})` : ""}.`
@@ -14867,7 +14911,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             answerLabel: wordExample.word,
             kanji: wordCard.kanji,
             cardId: wordCard.id,
-            options: n5OptionSet({ value: wordExample.word, label: wordExample.word }, cards.flatMap((card) => n5CardExamples(card).map((example) => ({ value: example.word, label: example.word }))).filter((item) => item.value !== wordExample.word), 2),
+            options: n5OptionSet({ value: wordExample.word, label: exampleWord(wordExample) }, cards.flatMap((card) => n5CardExamples(card).map((example) => ({ value: example.word, label: exampleWord(example) }))).filter((item) => item.value !== wordExample.word), 2),
             ...getReward("missing-word")
         });
         const recallCard = cards[4] || cards[0];
@@ -15926,7 +15970,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             <p>${escapeHtml(labels.n5BridgeText)}</p>
           </div>
           <div class="n4-bridge-grid">
-            ${(meta.n5Bridge || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
+            ${((lang() === "en" && meta.n5BridgeEn?.length ? meta.n5BridgeEn : meta.n5Bridge) || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
           </div>
           <div class="textbook-actions">
             <a class="btn ghost" href="#textbooks/N5">${escapeHtml(labels.reviewN5Base)}</a>
@@ -16149,7 +16193,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
               <span class="pill">${escapeHtml(item.pattern)}</span>
               <h3>${escapeHtml(localized(item.title))}</h3>
               <p>${escapeHtml(localized(item.explanation))}</p>
-              ${item.formula ? `<code>${escapeHtml(item.formula)}</code>` : ""}
+              ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
               ${item.examples?.[0] ? `<div class="n5-card-sentence"><strong>${escapeHtml(item.examples[0].jp)}</strong><span>${escapeHtml(item.examples[0].reading || "")}</span><small>${escapeHtml(localized({ ru: item.examples[0].ru, en: item.examples[0].en }))}</small></div>` : ""}
               <button class="btn ghost" type="button" data-action="n4-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(localizedGrammarAnswer(item))}">${escapeHtml(n4Course().completedGrammar[item.id] ? labels.completed : labels.markGrammar)}</button>
             </article>
@@ -16209,7 +16253,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
       <section class="page textbooks-page n5-course-page n4-course-page">
         <div class="section-head">
           <div>
-            <p class="eyebrow">JLPT N4 · Повторение</p>
+            <p class="eyebrow">JLPT N4 · ${escapeHtml(t("review"))}</p>
             <h1>${escapeHtml(labels.reviewTitle)}</h1>
             <p>${escapeHtml(labels.reviewDescription)}</p>
           </div>
@@ -16307,7 +16351,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 <span class="pill">${escapeHtml(item.order)} · ${escapeHtml(item.pattern)}</span>
                 <h3>${escapeHtml(localized(item.title))}</h3>
                 <p>${escapeHtml(localized(item.explanation))}</p>
-                ${item.formula ? `<code>${escapeHtml(item.formula)}</code>` : ""}
+                ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
                 ${(item.examples || []).slice(0, 2).map((example) => `<div class="n5-card-sentence"><strong>${escapeHtml(example.jp)}</strong><span>${escapeHtml(displayHiragana(example.reading || ""))}</span><small>${escapeHtml(localized({ ru: example.ru, en: example.en }))}</small></div>`).join("")}
                 ${item.question ? `<h4>${escapeHtml(localized(item.question))}</h4>` : ""}
                 <div class="n5-option-grid">
@@ -16378,7 +16422,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
       <article class="n4-reading-card ${completed ? "is-correct" : ""}">
         <span class="pill">${escapeHtml(localized(item.title))}</span>
         ${Array.isArray(item.dialogue) ? `<div class="n5-sentence-list">${item.dialogue.map((line) => `<article><strong>${escapeHtml(line)}</strong></article>`).join("")}</div>` : `<p class="n4-jp-text">${escapeHtml(item.jp || "")}</p>`}
-        ${item.ru ? `<p>${escapeHtml(item.ru)}</p>` : ""}
+        ${localized({ru:item.ru,en:item.en}) ? `<p>${escapeHtml(localized({ru:item.ru,en:item.en}))}</p>` : ""}
         ${(item.questions || []).map((question, index) => {
             const key = `${item.id}:${index}`;
             const result = answerStore?.[key];
@@ -16572,7 +16616,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             : {
                 title: "JLPT N4",
                 allTextbooks: "All textbooks",
-                pdf: "PDF textbook",
+                pdf: "Original PDF (Russian)",
                 kanji: "kanji",
                 grammar: "grammar",
                 courseMap: "Interactive N4 textbook after N5",
@@ -16731,9 +16775,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return normalizedCardExamples(card, card.examples);
     }
     function n4CardHint(card, example) {
+        if (lang() === "en" && card.n4Detail?.hintEn) return card.n4Detail.hintEn;
         if (lang() === "ru" && card.n4Detail?.hintRu)
             return card.n4Detail.hintRu;
-        const word = example?.word || card.kanji;
+        const word = exampleWord(example) || card.kanji;
         const reading = displayHiragana(example?.reading || card.hiragana || "");
         return lang() === "ru"
             ? `Свяжи ${card.kanji} со значением «${cardMeaning(card)}», затем сразу проговори слово и пример: ${word}${reading ? ` (${reading})` : ""}.`
@@ -16838,10 +16883,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             title: exerciseTitles["missing-word"] || { ru: "Вставь слово", en: "Missing word" },
             prompt: missingWordPrompt(wordExample),
             answer: wordExample.word || wordCard.kanji,
-            answerLabel: wordExample.word || wordCard.kanji,
+            answerLabel: exampleWord(wordExample) || wordCard.kanji,
             kanji: wordCard.kanji,
             cardId: wordCard.id,
-            options: n4OptionSet({ value: wordExample.word || wordCard.kanji, label: wordExample.word || wordCard.kanji }, cards.flatMap((card) => n4CardExamples(card).map((example) => ({ value: example.word, label: example.word }))).filter((item) => item.value && item.value !== wordExample.word), 2),
+            options: n4OptionSet({ value: wordExample.word || wordCard.kanji, label: exampleWord(wordExample) || wordCard.kanji }, cards.flatMap((card) => n4CardExamples(card).map((example) => ({ value: example.word, label: exampleWord(example) }))).filter((item) => item.value && item.value !== wordExample.word), 2),
             ...getReward("missing-word")
         });
         const recallCard = cards[4] || cards[0];
@@ -17604,7 +17649,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             <p>${escapeHtml(labels.n5BridgeText)}</p>
           </div>
           <div class="n3-bridge-grid">
-            ${(meta.n5Bridge || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
+            ${((lang() === "en" && meta.n5BridgeEn?.length ? meta.n5BridgeEn : meta.n5Bridge) || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
           </div>
           <div class="textbook-actions">
             <a class="btn ghost" href="#jlpt/n4">${escapeHtml(labels.reviewN5Base)}</a>
@@ -17852,7 +17897,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
               <span class="pill">${escapeHtml(item.pattern)}</span>
               <h3>${escapeHtml(localized(item.title))}</h3>
               <p>${escapeHtml(localized(item.explanation))}</p>
-              ${item.formula ? `<code>${escapeHtml(item.formula)}</code>` : ""}
+              ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
               ${item.examples?.[0] ? `<div class="n5-card-sentence"><strong>${escapeHtml(item.examples[0].jp)}</strong><span>${escapeHtml(item.examples[0].reading || "")}</span><small>${escapeHtml(localized({ ru: item.examples[0].ru, en: item.examples[0].en }))}</small></div>` : ""}
               <button class="btn ghost" type="button" data-action="n3-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(localizedGrammarAnswer(item))}">${escapeHtml(n3Course().completedGrammar[item.id] ? labels.completed : labels.markGrammar)}</button>
             </article>
@@ -17912,7 +17957,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
       <section class="page textbooks-page n5-course-page n3-course-page">
         <div class="section-head">
           <div>
-            <p class="eyebrow">JLPT N3 · Повторение</p>
+            <p class="eyebrow">JLPT N3 · ${escapeHtml(t("review"))}</p>
             <h1>${escapeHtml(labels.reviewTitle)}</h1>
             <p>${escapeHtml(labels.reviewDescription)}</p>
           </div>
@@ -18010,7 +18055,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 <span class="pill">${escapeHtml(item.order)} · ${escapeHtml(item.pattern)}</span>
                 <h3>${escapeHtml(localized(item.title))}</h3>
                 <p>${escapeHtml(localized(item.explanation))}</p>
-                ${item.formula ? `<code>${escapeHtml(item.formula)}</code>` : ""}
+                ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
                 ${(item.examples || []).slice(0, 2).map((example) => `<div class="n5-card-sentence"><strong>${escapeHtml(example.jp)}</strong><span>${escapeHtml(displayHiragana(example.reading || ""))}</span><small>${escapeHtml(localized({ ru: example.ru, en: example.en }))}</small></div>`).join("")}
                 ${item.question ? `<h4>${escapeHtml(localized(item.question))}</h4>` : ""}
                 <div class="n5-option-grid">
@@ -18081,7 +18126,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
       <article class="n3-reading-card ${completed ? "is-correct" : ""}">
         <span class="pill">${escapeHtml(localized(item.title))}</span>
         ${Array.isArray(item.dialogue) ? `<div class="n5-sentence-list">${item.dialogue.map((line) => `<article><strong>${escapeHtml(line)}</strong></article>`).join("")}</div>` : `<p class="n3-jp-text">${escapeHtml(item.jp || "")}</p>`}
-        ${item.ru ? `<p>${escapeHtml(item.ru)}</p>` : ""}
+        ${localized({ru:item.ru,en:item.en}) ? `<p>${escapeHtml(localized({ru:item.ru,en:item.en}))}</p>` : ""}
         ${(item.questions || []).map((question, index) => {
             const key = `${item.id}:${index}`;
             const result = answerStore?.[key];
@@ -18277,7 +18322,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             : {
                 title: "JLPT N3",
                 allTextbooks: "All textbooks",
-                pdf: "PDF textbook",
+                pdf: "Original PDF (Russian)",
                 kanji: "kanji",
                 grammar: "grammar",
                 courseMap: "Interactive N3 textbook after N5",
@@ -18440,9 +18485,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return normalizedCardExamples(card, card.examples);
     }
     function n3CardHint(card, example) {
+        if (lang() === "en" && card.n3Detail?.hintEn) return card.n3Detail.hintEn;
         if (lang() === "ru" && card.n3Detail?.hintRu)
             return card.n3Detail.hintRu;
-        const word = example?.word || card.kanji;
+        const word = exampleWord(example) || card.kanji;
         const reading = displayHiragana(example?.reading || card.hiragana || "");
         return lang() === "ru"
             ? `Свяжи ${card.kanji} со значением «${cardMeaning(card)}», затем сразу проговори слово и пример: ${word}${reading ? ` (${reading})` : ""}.`
@@ -18549,10 +18595,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             title: exerciseTitles["missing-word"] || { ru: "Вставь слово", en: "Missing word" },
             prompt: missingWordPrompt(wordExample),
             answer: wordExample.word || wordCard.kanji,
-            answerLabel: wordExample.word || wordCard.kanji,
+            answerLabel: exampleWord(wordExample) || wordCard.kanji,
             kanji: wordCard.kanji,
             cardId: wordCard.id,
-            options: n3OptionSet({ value: wordExample.word || wordCard.kanji, label: wordExample.word || wordCard.kanji }, cards.flatMap((card) => n3CardExamples(card).map((example) => ({ value: example.word, label: example.word }))).filter((item) => item.value && item.value !== wordExample.word), 2),
+            options: n3OptionSet({ value: wordExample.word || wordCard.kanji, label: exampleWord(wordExample) || wordCard.kanji }, cards.flatMap((card) => n3CardExamples(card).map((example) => ({ value: example.word, label: exampleWord(example) }))).filter((item) => item.value && item.value !== wordExample.word), 2),
             ...getReward("missing-word")
         });
         const recallCard = cards[4] || cards[0];
@@ -19318,7 +19364,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             <p>${escapeHtml(labels.n5BridgeText)}</p>
           </div>
           <div class="n2-bridge-grid">
-            ${(meta.n5Bridge || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
+            ${((lang() === "en" && meta.n5BridgeEn?.length ? meta.n5BridgeEn : meta.n5Bridge) || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
           </div>
           <div class="textbook-actions">
             <button class="btn ghost" type="button" data-action="n3-overview">${escapeHtml(labels.reviewN5Base)}</button>
@@ -19566,7 +19612,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
               <span class="pill">${escapeHtml(item.pattern)}</span>
               <h3>${escapeHtml(localized(item.title))}</h3>
               <p>${escapeHtml(localized(item.explanation))}</p>
-              ${item.formula ? `<code>${escapeHtml(item.formula)}</code>` : ""}
+              ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
               ${item.examples?.[0] ? `<div class="n5-card-sentence"><strong>${escapeHtml(item.examples[0].jp)}</strong><span>${escapeHtml(item.examples[0].reading || "")}</span><small>${escapeHtml(localized({ ru: item.examples[0].ru, en: item.examples[0].en }))}</small></div>` : ""}
               <button class="btn ghost" type="button" data-action="n2-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(localizedGrammarAnswer(item))}">${escapeHtml(n2Course().completedGrammar[item.id] ? labels.completed : labels.markGrammar)}</button>
             </article>
@@ -19626,7 +19672,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
       <section class="page textbooks-page n5-course-page n2-course-page">
         <div class="section-head">
           <div>
-            <p class="eyebrow">JLPT N2 · Повторение</p>
+            <p class="eyebrow">JLPT N2 · ${escapeHtml(t("review"))}</p>
             <h1>${escapeHtml(labels.reviewTitle)}</h1>
             <p>${escapeHtml(labels.reviewDescription)}</p>
           </div>
@@ -19724,7 +19770,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 <span class="pill">${escapeHtml(item.order)} · ${escapeHtml(item.pattern)}</span>
                 <h3>${escapeHtml(localized(item.title))}</h3>
                 <p>${escapeHtml(localized(item.explanation))}</p>
-                ${item.formula ? `<code>${escapeHtml(item.formula)}</code>` : ""}
+                ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
                 ${(item.examples || []).slice(0, 2).map((example) => `<div class="n5-card-sentence"><strong>${escapeHtml(example.jp)}</strong><span>${escapeHtml(displayHiragana(example.reading || ""))}</span><small>${escapeHtml(localized({ ru: example.ru, en: example.en }))}</small></div>`).join("")}
                 ${item.question ? `<h4>${escapeHtml(localized(item.question))}</h4>` : ""}
                 <div class="n5-option-grid">
@@ -19795,7 +19841,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
       <article class="n2-reading-card ${completed ? "is-correct" : ""}">
         <span class="pill">${escapeHtml(localized(item.title))}</span>
         ${Array.isArray(item.dialogue) ? `<div class="n5-sentence-list">${item.dialogue.map((line) => `<article><strong>${escapeHtml(line)}</strong></article>`).join("")}</div>` : `<p class="n2-jp-text">${escapeHtml(item.jp || "")}</p>`}
-        ${item.ru ? `<p>${escapeHtml(item.ru)}</p>` : ""}
+        ${localized({ru:item.ru,en:item.en}) ? `<p>${escapeHtml(localized({ru:item.ru,en:item.en}))}</p>` : ""}
         ${(item.questions || []).map((question, index) => {
             const key = `${item.id}:${index}`;
             const result = answerStore?.[key];
@@ -19991,7 +20037,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             : {
                 title: "JLPT N2",
                 allTextbooks: "All textbooks",
-                pdf: "PDF textbook",
+                pdf: "Original PDF (Russian)",
                 kanji: "kanji",
                 grammar: "grammar",
                 courseMap: "Interactive N2 textbook: paragraphs, arguments, conclusions, and author stance",
@@ -20151,9 +20197,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return normalizedCardExamples(card, card.examples);
     }
     function n2CardHint(card, example) {
+        if (lang() === "en" && card.n2Detail?.hintEn) return card.n2Detail.hintEn;
         if (lang() === "ru" && card.n2Detail?.hintRu)
             return card.n2Detail.hintRu;
-        const word = example?.word || card.kanji;
+        const word = exampleWord(example) || card.kanji;
         const reading = displayHiragana(example?.reading || card.hiragana || "");
         return lang() === "ru"
             ? `Свяжи ${card.kanji} со значением «${cardMeaning(card)}», затем сразу проговори слово и пример: ${word}${reading ? ` (${reading})` : ""}.`
@@ -20260,10 +20307,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             title: exerciseTitles["missing-word"] || { ru: "Вставь слово", en: "Missing word" },
             prompt: missingWordPrompt(wordExample),
             answer: wordExample.word || wordCard.kanji,
-            answerLabel: wordExample.word || wordCard.kanji,
+            answerLabel: exampleWord(wordExample) || wordCard.kanji,
             kanji: wordCard.kanji,
             cardId: wordCard.id,
-            options: n2OptionSet({ value: wordExample.word || wordCard.kanji, label: wordExample.word || wordCard.kanji }, cards.flatMap((card) => n2CardExamples(card).map((example) => ({ value: example.word, label: example.word }))).filter((item) => item.value && item.value !== wordExample.word), 2),
+            options: n2OptionSet({ value: wordExample.word || wordCard.kanji, label: exampleWord(wordExample) || wordCard.kanji }, cards.flatMap((card) => n2CardExamples(card).map((example) => ({ value: example.word, label: exampleWord(example) }))).filter((item) => item.value && item.value !== wordExample.word), 2),
             ...getReward("missing-word")
         });
         const recallCard = cards[4] || cards[0];
@@ -21029,7 +21076,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             <p>${escapeHtml(labels.n5BridgeText)}</p>
           </div>
           <div class="n1-bridge-grid">
-            ${(meta.n5Bridge || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
+            ${((lang() === "en" && meta.n5BridgeEn?.length ? meta.n5BridgeEn : meta.n5Bridge) || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
           </div>
           <div class="textbook-actions">
             <button class="btn ghost" type="button" data-action="n2-overview">${escapeHtml(labels.reviewN5Base)}</button>
@@ -21277,7 +21324,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
               <span class="pill">${escapeHtml(item.pattern)}</span>
               <h3>${escapeHtml(localized(item.title))}</h3>
               <p>${escapeHtml(localized(item.explanation))}</p>
-              ${item.formula ? `<code>${escapeHtml(item.formula)}</code>` : ""}
+              ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
               ${item.examples?.[0] ? `<div class="n5-card-sentence"><strong>${escapeHtml(item.examples[0].jp)}</strong><span>${escapeHtml(item.examples[0].reading || "")}</span><small>${escapeHtml(localized({ ru: item.examples[0].ru, en: item.examples[0].en }))}</small></div>` : ""}
               <button class="btn ghost" type="button" data-action="n1-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(localizedGrammarAnswer(item))}">${escapeHtml(n1Course().completedGrammar[item.id] ? labels.completed : labels.markGrammar)}</button>
             </article>
@@ -21337,7 +21384,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
       <section class="page textbooks-page n5-course-page n1-course-page">
         <div class="section-head">
           <div>
-            <p class="eyebrow">JLPT N1 · Повторение</p>
+            <p class="eyebrow">JLPT N1 · ${escapeHtml(t("review"))}</p>
             <h1>${escapeHtml(labels.reviewTitle)}</h1>
             <p>${escapeHtml(labels.reviewDescription)}</p>
           </div>
@@ -21437,7 +21484,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 <span class="pill">${escapeHtml(item.order)} · ${escapeHtml(item.pattern)}</span>
                 <h3>${escapeHtml(localized(item.title))}</h3>
                 <p>${escapeHtml(localized(item.explanation))}</p>
-                ${item.formula ? `<code>${escapeHtml(item.formula)}</code>` : ""}
+                ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
                 ${(item.examples || []).slice(0, 2).map((example) => `<div class="n5-card-sentence"><strong>${escapeHtml(example.jp)}</strong><span>${escapeHtml(displayHiragana(example.reading || ""))}</span><small>${escapeHtml(localized({ ru: example.ru, en: example.en }))}</small></div>`).join("")}
                 ${item.question ? `<h4>${escapeHtml(localized(item.question))}</h4>` : ""}
                 <div class="n5-option-grid">
@@ -21508,7 +21555,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
       <article class="n1-reading-card ${completed ? "is-correct" : ""}">
         <span class="pill">${escapeHtml(localized(item.title))}</span>
         ${Array.isArray(item.dialogue) ? `<div class="n5-sentence-list">${item.dialogue.map((line) => `<article><strong>${escapeHtml(line)}</strong></article>`).join("")}</div>` : `<p class="n1-jp-text">${escapeHtml(item.jp || "")}</p>`}
-        ${item.ru ? `<p>${escapeHtml(item.ru)}</p>` : ""}
+        ${localized({ru:item.ru,en:item.en}) ? `<p>${escapeHtml(localized({ru:item.ru,en:item.en}))}</p>` : ""}
         ${(item.questions || []).map((question, index) => {
             const key = `${item.id}:${index}`;
             const result = answerStore?.[key];
@@ -21705,7 +21752,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             : {
                 title: "JLPT N1",
                 allTextbooks: "All textbooks",
-                pdf: "PDF textbook",
+                pdf: "Original PDF (Russian)",
                 kanji: "kanji",
                 grammar: "grammar",
                 courseMap: "Interactive N1 textbook: rare kanji, formal vocabulary, dense texts, and conclusions",
@@ -21898,9 +21945,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return normalizedCardExamples(card, card.examples);
     }
     function n1CardHint(card, example) {
+        if (lang() === "en" && card.n1Detail?.hintEn) return card.n1Detail.hintEn;
         if (lang() === "ru" && card.n1Detail?.hintRu)
             return card.n1Detail.hintRu;
-        const word = example?.word || card.kanji;
+        const word = exampleWord(example) || card.kanji;
         const reading = displayHiragana(example?.reading || card.hiragana || "");
         return lang() === "ru"
             ? `Свяжи ${card.kanji} со значением «${cardMeaning(card)}», затем сразу проговори слово и пример: ${word}${reading ? ` (${reading})` : ""}.`
@@ -22008,10 +22056,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             title: exerciseTitles["missing-word"] || { ru: "Вставь слово", en: "Missing word" },
             prompt: missingWordPrompt(wordExample),
             answer: wordExample.word || wordCard.kanji,
-            answerLabel: wordExample.word || wordCard.kanji,
+            answerLabel: exampleWord(wordExample) || wordCard.kanji,
             kanji: wordCard.kanji,
             cardId: wordCard.id,
-            options: n1OptionSet({ value: wordExample.word || wordCard.kanji, label: wordExample.word || wordCard.kanji }, cards.flatMap((card) => n1CardExamples(card).map((example) => ({ value: example.word, label: example.word }))).filter((item) => item.value && item.value !== wordExample.word), 2),
+            options: n1OptionSet({ value: wordExample.word || wordCard.kanji, label: exampleWord(wordExample) || wordCard.kanji }, cards.flatMap((card) => n1CardExamples(card).map((example) => ({ value: example.word, label: exampleWord(example) }))).filter((item) => item.value && item.value !== wordExample.word), 2),
             ...getReward("missing-word")
         });
         const recallCard = cards[4] || cards[0];
@@ -23150,8 +23198,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 customSentencePlaceholder: "私は日本語を勉強します。",
                 customReading: "Hiragana reading",
                 customReadingPlaceholder: "わたしは にほんごを べんきょうします。",
-                customTranslationRu: "Translation RU",
-                customTranslationRuPlaceholder: "Я изучаю японский.",
+                customTranslationRu: "Russian translation (optional)",
+                customTranslationRuPlaceholder: "Optional Russian translation",
                 customTranslationEn: "Translation EN",
                 customTranslationEnPlaceholder: "I study Japanese.",
                 addCustom: "Add",
@@ -24123,7 +24171,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return `
       <li class="example-item">
         <div class="example-main">
-          <b>${escapeHtml(example.word)}</b>
+          <b>${escapeHtml(exampleWord(example))}</b>
           <span>${escapeHtml(displayHiragana(example.reading))}</span>
           <span class="example-romaji">${escapeHtml(example.romaji)}</span>
         </div>
@@ -25139,7 +25187,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           ${renderReadingGrid(card)}
           ${renderAudioPlayer(card)}
           <h3>${escapeHtml(t("strokeOrder"))}</h3>
-          <ol class="stroke-list">${card.stroke_order.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
+          <ol class="stroke-list">${normalizeStrokeDescriptions(card).map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
           <h3>${escapeHtml(t("examples"))}</h3>
           <ul class="example-list">${card.examples.map(renderExampleItem).join("")}</ul>
           <h3>${escapeHtml(t("apps"))}</h3>
@@ -25222,7 +25270,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           <article class="chart-panel"><h3>${escapeHtml(t("activity"))}</h3><div class="chart-box"><canvas id="activityChart"></canvas></div></article>
           <article class="chart-panel"><h3>${escapeHtml(t("streak"))}</h3><div class="chart-box"><canvas id="streakChart"></canvas></div></article>
           <article class="chart-panel"><h3>${escapeHtml(t("jlptProgress"))}</h3><div class="chart-box"><canvas id="jlptChart"></canvas></div></article>
-          <article class="chart-panel"><h3>Повторение</h3><div class="chart-box"><canvas id="stateChart"></canvas></div></article>
+          <article class="chart-panel"><h3>${escapeHtml(t("review"))}</h3><div class="chart-box"><canvas id="stateChart"></canvas></div></article>
           <article class="chart-panel"><h3>${escapeHtml(t("errors"))}</h3><div class="chart-box"><canvas id="mistakeChart"></canvas></div></article>
           <article class="tool-panel">${renderAchievementsList()}</article>
           ${state.bootAncillaryLoaded
@@ -27195,8 +27243,15 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 ? (stroke.description_ru || `Штрих ${index + 1} по данным KanjiVG`)
                 : (stroke.description_en || `Stroke ${index + 1} from KanjiVG data`));
         }
+        const detail = getJlptDetailForCard(card);
         const source = Array.isArray(card?.stroke_order) ? card.stroke_order : [];
-        return Array.from({ length: writingStepCount(card) }, (_, index) => source[index] || fallbackStrokeDescription(card, index));
+        const localizedSource = lang() === "en"
+            ? (Array.isArray(detail?.strokeOrderEn) ? detail.strokeOrderEn : Array.isArray(detail?.strokeOrder) ? detail.strokeOrder.map(step=>typeof step==="object" ? step?.description_en : step) : source)
+            : source;
+        return Array.from({ length: writingStepCount(card) }, (_, index) => {
+            const text=localizedSource[index];
+            return typeof text === "string" && text && (lang() !== "en" || !/[\u0400-\u04ff]/u.test(text)) ? text : fallbackStrokeDescription(card,index);
+        });
     }
     function fallbackStrokeDescription(card, index) {
         if (lang() !== "ru") {
@@ -28709,11 +28764,11 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function kanaCatalogEntry(slug) {
         const key = String(slug || "").toLowerCase();
-        return state.kanaCatalog?.courses?.find((item) => item.slug === key) || null;
+        return localizeKanaContent(state.kanaCatalog?.courses?.find((item) => item.slug === key) || null,lang());
     }
     function kanaCourseData(slug) {
         const key = String(slug || "").toLowerCase();
-        return state.kanaCourses?.[key] || null;
+        return localizeKanaContent(state.kanaCourses?.[key] || null,lang());
     }
     function kanaProgressRoot() {
         // loadProgress/import already migrate the tree. Reads must preserve object identity.

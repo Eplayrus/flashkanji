@@ -106,3 +106,18 @@ describe("kana courses", () => {
     expect(Date.parse(next.dueAt || "")).toBeGreaterThan(Date.parse("2026-08-01T00:00:00.000Z"));
   });
 });
+
+import { localizeKanaContent, kanaDisplayBody } from "../../src/features/kana-courses/kanaCourse";
+describe("English kana content overlay",()=>{
+ it("selects explicit English fields without changing IDs, original Japanese or Russian",()=>{
+   const raw={id:"lesson-1",title:"Урок",title_en:"Lesson",body:["Цель раздела","あ"],body_en:["Section goal","あ"],exercises:[{id:"A",label:"Урок",label_en:"Lesson",instruction:"Прочитай",instruction_en:"Read",items:[{number:"1",prompt:"Что?",prompt_en:"What?",accepted_answers:["кошка","ねこ"],accepted_answers_en:["cat","ねこ"],solution:"кошка",solution_en:"cat"}]}]};
+   const before=JSON.stringify(raw), en=localizeKanaContent(raw,"en");
+   expect(en.id).toBe(raw.id);expect(en.title).toBe("Lesson");expect(en.body).toEqual(raw.body);
+   expect(kanaDisplayBody(en,"en")).toEqual(["Section goal","あ"]);
+   expect(en.exercises[0].items[0].accepted_answers).toContain("cat");
+   expect(scoreKanaExercise(en.exercises[0],{"1":"cat"}).score).toBe(1);
+   expect(scoreKanaExercise(en.exercises[0],{"1":"ねこ"}).score).toBe(1);
+   expect(JSON.stringify(raw)).toBe(before);expect(localizeKanaContent(raw,"ru")).toBe(raw);
+   expect(localizeKanaContent(raw,"en")).toBe(en);
+ });
+});
