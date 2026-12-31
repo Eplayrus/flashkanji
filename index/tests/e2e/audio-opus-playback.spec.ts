@@ -1,3 +1,4 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test, type Page } from "@playwright/test";
 
 type MediaRecord = { event: string; src: string; duration: number; time: number; detail?: string };
@@ -11,7 +12,7 @@ async function installProbe(page: Page, options: { unsupportedOgg?: boolean; noJ
   await page.addInitScript((flags) => {
     localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
     localStorage.setItem("flashKanji.hasVisited", "true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", flags.changelogVersion);
     // Deliberately omit the sound setting: the real app default is enabled.
     if (!localStorage.getItem("flashKanji.progress.v2")) {
       const at = "2026-01-01T00:00:00.000Z";
@@ -58,7 +59,7 @@ async function installProbe(page: Page, options: { unsupportedOgg?: boolean; noJ
       // Test-only simulated lack of a Japanese system voice. Media remains native.
       if (flags.noJapaneseVoice) speech.getVoices = () => [];
     }
-  }, options);
+  }, {...options,changelogVersion:changelog.currentVersion});
 }
 function watchRequests(page: Page) {
   const requests: {path:string;range:string}[] = [];

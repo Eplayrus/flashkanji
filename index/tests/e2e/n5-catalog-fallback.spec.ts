@@ -1,13 +1,14 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
 const primary = "/data/jlpt/n5/kanji.json";
 const fallback = "/data/jlpt/n5/catalog-fallback.json";
 
-function setup() {
+function setup(changelogVersion:string) {
   localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
   localStorage.setItem("flashKanji.hasVisited", "true");
-  localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+  localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
   if (!localStorage.getItem("flashKanji.progress.v2")) localStorage.setItem("flashKanji.progress.v2", JSON.stringify({settings:{language:"en",languageManuallySelected:true},xp:321}));
 }
 const otherLevel = (url:string) => /\/data\/jlpt\/n[1-4]\//.test(url);
@@ -21,7 +22,7 @@ test("generated N5 catalog fallback is byte-identical to the authoritative sourc
 });
 
 test("normal N5 route never transfers the fallback or other level catalogs", async ({page})=>{
-  await page.addInitScript(setup);
+  await page.addInitScript(setup,changelog.currentVersion);
   const paths:string[]=[];page.on('request',req=>paths.push(new URL(req.url()).pathname));
   await page.goto('./#textbooks/N5/n5-lesson-5');
   await expect(page.locator('.lesson-study-card')).toBeVisible({timeout:15000});
@@ -31,7 +32,7 @@ test("normal N5 route never transfers the fallback or other level catalogs", asy
 });
 
 test("N5 503 loads only the exact fallback and retains real lesson cards",async ({page})=>{
-  await page.addInitScript(setup);
+  await page.addInitScript(setup,changelog.currentVersion);
   const paths:string[]=[];page.on('request',req=>paths.push(new URL(req.url()).pathname));
   await page.route('**/data/jlpt/n5/kanji.json*',route=>route.fulfill({status:503,body:'temporarily unavailable'}));
   await page.goto('./#textbooks/N5/n5-lesson-5');
@@ -43,7 +44,7 @@ test("N5 503 loads only the exact fallback and retains real lesson cards",async 
 });
 
 test("failure of both N5 catalog URLs shows an honest error instead of empty cards",async ({page})=>{
-  await page.addInitScript(setup);
+  await page.addInitScript(setup,changelog.currentVersion);
   await page.route('**/data/jlpt/n5/kanji.json*',route=>route.fulfill({status:503,body:'temporarily unavailable'}));
   await page.route('**/data/jlpt/n5/catalog-fallback.json*',route=>route.fulfill({status:503,body:'temporarily unavailable'}));
   await page.goto('./#textbooks/N5/n5-lesson-5');

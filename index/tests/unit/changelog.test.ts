@@ -1,3 +1,4 @@
+import releaseData from "../../public/data/changelog.json";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   CHANGELOG_LAST_SEEN_VERSION_KEY,
@@ -100,6 +101,13 @@ describe("changelog visibility", () => {
     expect(decision.currentVersion).toBe("2026.08.09");
   });
 
+  it("treats a previous version marker as proof of a prior visit even if other data are gone", () => {
+    const storage = memoryStorage({ [CHANGELOG_LAST_SEEN_VERSION_KEY]: "2026.07.01" });
+    const decision = decideChangelogVisibility(payload, {}, storage, { useProgressSignals: false });
+    expect(decision.shouldShow).toBe(true);
+    expect(decision.shouldMarkHandled).toBe(false);
+  });
+
   it("survives unavailable storage without throwing", () => {
     const storage = {
       getItem: () => {
@@ -113,5 +121,33 @@ describe("changelog visibility", () => {
     const decision = decideChangelogVisibility(payload, { appOpens: 2 }, storage);
     expect(decision.shouldShow).toBe(true);
     expect(() => markChangelogHandled(decision.currentVersion, storage)).not.toThrow();
+  });
+});
+
+
+describe("release changelog", () => {
+  beforeEach(() => resetChangelogSessionForTests());
+  it("retains bilingual history, with 3–5 factual items for the current version", () => {
+    const release = normalizeChangelogPayload(releaseData);
+    const current = release?.entries.find(entry => entry.version === release.currentVersion);
+    expect(current).toBeDefined();
+    expect(release?.entries.some(entry => entry.version === "2026.08.27")).toBe(true);
+    for (const locale of ["ru", "en"] as const) {
+      expect(current?.items[locale].length).toBeGreaterThanOrEqual(3);
+      expect(current?.items[locale].length).toBeLessThanOrEqual(5);
+    }
+  });
+  it("preserves old progress and dismisses an update only on the current device", () => {
+    const oldProgress = JSON.stringify({ appOpens: 4, xp: 123, cards: { "1": { state: "Review" } } });
+    const storage = memoryStorage({ [CHANGELOG_LAST_SEEN_VERSION_KEY]: "2026.08.27", "flashKanji.progress.v2": oldProgress });
+    const release = normalizeChangelogPayload(releaseData);
+    const decision = decideChangelogVisibility(release, JSON.parse(oldProgress), storage);
+    expect(decision.shouldShow).toBe(true);
+    markChangelogHandled(decision.currentVersion, storage);
+    expect(storage.data["flashKanji.progress.v2"]).toBe(oldProgress);
+    expect(storage.data[CHANGELOG_LAST_SEEN_VERSION_KEY]).toBe(releaseData.currentVersion);
+    resetChangelogSessionForTests();
+    expect(decideChangelogVisibility(release, JSON.parse(oldProgress), storage).shouldShow).toBe(false);
+    expect(decideChangelogVisibility(release, JSON.parse(oldProgress), memoryStorage()).shouldShow).toBe(true);
   });
 });

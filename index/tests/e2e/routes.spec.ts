@@ -1,3 +1,4 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
@@ -190,7 +191,7 @@ test("old zero-card JLPT study session is migrated back to study after data load
 });
 
 test("completed N5 lesson facts migrate to canonical completedLessons", async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((changelogVersion) => {
     const now = "2026-08-27T00:00:00.000Z";
     const lessonKanji = ["日", "一", "国", "人", "年", "大", "十", "二"];
     const cardIds = ["n5-001", "n5-002", "n5-003", "n5-004", "n5-005", "n5-006", "n5-007", "n5-008"];
@@ -204,7 +205,7 @@ test("completed N5 lesson facts migrate to canonical completedLessons", async ({
     ];
 
     localStorage.setItem("flashKanji.hasVisited", "1");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
     localStorage.setItem("flashKanji.progress.v2", JSON.stringify({
       settings: { language: "ru", languageManuallySelected: true },
       appOpens: 3,
@@ -232,7 +233,7 @@ test("completed N5 lesson facts migrate to canonical completedLessons", async ({
         }
       }
     }));
-  });
+  }, changelog.currentVersion);
 
   await openTextbookLessonById(page, "N5", "n5-lesson-1");
   await expect(page.locator("#app .n5-lesson-page")).toBeVisible({ timeout: 15_000 });
@@ -304,11 +305,11 @@ test("#review ignores stale sentence practice saved state", async ({ page }) => 
 });
 
 test("SRS answer scrolls to the top of review after each card", async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((changelogVersion) => {
     const dueAt = new Date(Date.now() - 60_000).toISOString();
     const today = new Date();
     const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
     localStorage.setItem("flashKanji.hasVisited", "true");
     localStorage.setItem("flashKanji.progress.v2", JSON.stringify({
       appOpens: 2,
@@ -356,7 +357,7 @@ test("SRS answer scrolls to the top of review after each card", async ({ page })
         }
       }
     }));
-  });
+  }, changelog.currentVersion);
 
   await page.goto("./#review");
   await expectRoute(page, "review");
@@ -410,10 +411,10 @@ test("#home does not invent textbook reviews from viewed lessons", async ({ page
 });
 
 test("home and review count zero when saved SRS entries are stale", async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((changelogVersion) => {
     const dueAt = new Date(Date.now() - 60_000).toISOString();
     localStorage.setItem("flashKanji.hasVisited", "true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
     localStorage.setItem("flashKanji.progress.v2", JSON.stringify({
       settings: { language: "ru", languageManuallySelected: true },
       appOpens: 2,
@@ -438,7 +439,7 @@ test("home and review count zero when saved SRS entries are stale", async ({ pag
         }))
       }
     }));
-  });
+  }, changelog.currentVersion);
 
   await page.goto("./#home");
   await expect(page.locator("#app [data-route-error]")).toHaveCount(0);
@@ -453,7 +454,7 @@ test("home and review count zero when saved SRS entries are stale", async ({ pag
 });
 
 test("home and review count only valid due cards when stale entries are mixed in", async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((changelogVersion) => {
     const dueAt = new Date(Date.now() - 60_000).toISOString();
     const validCards = Object.fromEntries(["1", "2", "3", "4", "5"].map((id) => [id, {
       state: "Review",
@@ -471,7 +472,7 @@ test("home and review count only valid due cards when stale entries are mixed in
     }]));
 
     localStorage.setItem("flashKanji.hasVisited", "true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
     localStorage.setItem("flashKanji.progress.v2", JSON.stringify({
       settings: { language: "ru", languageManuallySelected: true },
       appOpens: 2,
@@ -497,7 +498,7 @@ test("home and review count only valid due cards when stale entries are mixed in
         }))
       }
     }));
-  });
+  }, changelog.currentVersion);
 
   await page.goto("./#home");
   await expect(page.locator("#app [data-route-error]")).toHaveCount(0);
@@ -512,10 +513,10 @@ test("home and review count only valid due cards when stale entries are mixed in
 });
 
 test("finishing the last due card updates review count to zero without reload", async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((changelogVersion) => {
     const dueAt = new Date(Date.now() - 60_000).toISOString();
     localStorage.setItem("flashKanji.hasVisited", "true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
     localStorage.setItem("flashKanji.progress.v2", JSON.stringify({
       settings: { language: "ru", languageManuallySelected: true },
       appOpens: 2,
@@ -536,7 +537,7 @@ test("finishing the last due card updates review count to zero without reload", 
         }
       }
     }));
-  });
+  }, changelog.currentVersion);
 
   await page.goto("./#home");
   await expect(page.locator('.home-task-item[data-action="home-review"] .home-task-item-count')).toHaveText("1");

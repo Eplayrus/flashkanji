@@ -1,11 +1,12 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test, type Page } from "@playwright/test";
 test.use({ serviceWorkers: "block" });
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((changelogVersion) => {
     localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
     localStorage.setItem("flashKanji.hasVisited", "true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
-  });
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
+  }, changelog.currentVersion);
 });
 
 async function clickAndMeasure(page: Page, selector: string) {

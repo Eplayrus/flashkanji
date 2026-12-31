@@ -3,6 +3,29 @@ import path from "node:path";
 
 const read = (file) => JSON.parse(fs.readFileSync(path.resolve("public", file), "utf8"));
 
+// The dictionary is initially useful with a small startup lesson subset, while
+// its full catalog arrives in scheduled batches. The shell's aria-busy=false
+// is not evidence that these batches have finished. Read the actual manifest
+// rather than assuming a wall-clock duration or a hard-coded content count.
+export function fullDictionaryCardCount() {
+  // Core lessons don't include all the catalog-only kanji. The product enriches
+  // existing cards by level/glyph (or catalog alias ID at N4–N1), then appends
+  // only missing glyphs. Derive the number from both authoritative inputs.
+  const cards = read("data/lessons.json").lessons
+    .flatMap(lesson => read(lesson.file).items);
+  for (const level of ["N5", "N4", "N3", "N2", "N1"]) {
+    const details = read(`data/jlpt/${level.toLowerCase()}/kanji.json`).items;
+    for (const detail of details) {
+      const existing = cards.filter(card => card.kanji === detail.kanji &&
+        (String(card.jlpt || detail.jlpt).toUpperCase() === level ||
+          level !== "N5" && [detail.id, detail.courseCardId].includes(String(card.id))));
+      if (existing.length) existing.forEach(card => { card.jlpt = level; });
+      else cards.push({ id: detail.courseCardId || detail.id, kanji: detail.kanji, jlpt: level });
+    }
+  }
+  return cards.length;
+}
+
 // Real content IDs, independent histories, no changes to the user's browser storage.
 export function performanceProgress(size = "power") {
   const count = size === "fresh" ? 0 : size === "medium" ? 160 : 700;
@@ -44,16 +67,16 @@ export function performanceProgress(size = "power") {
       } };
     }
   }
-  return progress;
+  return { progress, changelogVersion: read("data/changelog.json").currentVersion };
 }
 
-export function installPerformanceProbe(progress) {
+export function installPerformanceProbe({ progress, changelogVersion }) {
   if (!sessionStorage.getItem("performance-fixture")) {
     localStorage.setItem("flashKanji.progress.v2", JSON.stringify(progress));
     sessionStorage.setItem("performance-fixture", "true");
   }
   localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
-  localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+  localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
   const probe = window.__performanceProbe = { calls: {}, functions: {}, tasks: [], requests: [], frames: 0, renders: 0 };
   const count = (key) => { probe.calls[key] = (probe.calls[key] || 0) + 1; };
   for (const key of ["parse", "stringify"]) {

@@ -47,6 +47,10 @@ jobs:
         working-directory: index
         run: npm test
 
+      - name: Verify consent-gated analytics
+        working-directory: index
+        run: node tools/test-privacy-consent.mjs
+
       - name: Validate N5 textbook data
         working-directory: index
         run: npm run validate:n5
@@ -83,8 +87,12 @@ jobs:
         working-directory: index
         run: npm run validate:en-content
 
-      - name: Build
+      - name: Build guest artifact for regression
         working-directory: index
+        env:
+          VITE_ACCOUNT_API_URL: ""
+          VITE_ACCOUNT_PROVIDER_ALLOWLIST: ""
+          VITE_ACCOUNT_ALLOW_LOCAL_TEST: "0"
         run: npm run build
 
       - name: Validate deployed SEO artifact
@@ -103,6 +111,22 @@ jobs:
       - name: End-to-end smoke tests
         working-directory: index
         run: npm run test:e2e
+
+      - name: Build final Yandex-only account artifact
+        working-directory: index
+        env:
+          VITE_ACCOUNT_API_URL: https://api.flashkanji.space
+          VITE_ACCOUNT_PROVIDER_ALLOWLIST: yandex
+          VITE_ACCOUNT_ALLOW_LOCAL_TEST: "0"
+        run: npm run build
+
+      - name: Validate final deployed SEO artifact
+        working-directory: index
+        run: node tools/validate-deploy-seo.mjs
+
+      - name: Verify final account artifact with isolated browser
+        working-directory: index
+        run: node tools/test-yandex-account-production.mjs
 
       - name: Upload failed browser diagnostics
         if: failure()

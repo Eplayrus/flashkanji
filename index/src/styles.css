@@ -10488,3 +10488,72 @@ body.jlpt-eva-dock-expanded .scroll-position-toggle {
 .home-v2-footer-toggle strong {color:var(--accent-2); font-weight:700;}
 body:has(.home-v2) .nav-btn.is-active {border-color:#c49a46; box-shadow:inset 0 0 0 1px #c49a4633; background:color-mix(in srgb,#c49a46,transparent 83%);}
 body:has(.home-v2[data-home-expanded="false"]) .scroll-position-toggle {display:none!important;}
+/* Optional account UI: deliberately secondary to the daily learning path. */
+.account-setting-row[hidden] {display:none!important;}
+.account-header-button {min-width:76px;font-size:.78rem;min-height:36px;padding:7px 10px;}
+.account-modal-backdrop {position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:12px;background:#000a;pointer-events:auto;overflow:auto;overscroll-behavior:contain;}
+.account-modal {width:min(100%,520px);max-height:calc(100dvh - 24px);overflow:auto;display:grid;gap:12px;padding:clamp(16px,4vw,25px);border:1px solid #a9894e;border-radius:16px;background:var(--bg-strong);color:var(--text);box-shadow:0 12px 50px #0009;box-sizing:border-box;outline:none;}
+.account-modal-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.account-modal-heading h2 {margin:0;font-size:1.28rem;line-height:1.25;}
+.account-modal-heading .icon-btn {flex:0 0 38px;}
+.account-modal p {font-size:.89rem;line-height:1.45;margin:0;}
+.account-status {justify-self:start;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+.account-provider-list,.account-actions {display:flex;gap:8px;flex-wrap:wrap;}
+.account-provider-list {display:grid;}
+.account-actions>.btn {flex:1 1 150px;min-height:44px;white-space:normal;}
+.account-provider {min-height:44px;}
+.account-privacy {padding:10px;border:1px solid var(--line);border-radius:8px;min-width:0;}
+.account-privacy summary {cursor:pointer;color:var(--accent-2);font-size:.87rem;font-weight:700;}
+.account-privacy p,.account-privacy .btn {margin-top:8px;}
+.account-progress-summary {display:grid;gap:4px;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);font-size:.84rem;}
+.account-progress-summary span {color:var(--muted);overflow-wrap:anywhere;}
+.account-identity {font-size:.95rem;overflow-wrap:anywhere;}
+.account-warning {padding:10px;border-radius:8px;border:1px solid #d6a853;color:var(--text);background:color-mix(in srgb,#d6a853,transparent 90%);overflow-wrap:anywhere;}
+.account-warning .account-actions {margin-top:10px;}
+.account-consent-note,.account-last-sync {color:var(--muted);}
+.account-danger {border-color:#b66;color:#ef9292;}
+@media (max-width:420px) {.account-modal {gap:10px;padding:15px;}.account-actions>.btn {flex-basis:100%;}.account-modal-heading h2 {font-size:1.1rem;}}
+
+/* Version history uses the same modal shell; only its own contents scroll. */
+.changelog-modal { max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; }
+.changelog-history { display:grid; gap:.55rem; margin:.9rem 0; text-align:left; }
+.changelog-history details { border:1px solid var(--border, #b7985638); border-radius: .65rem; padding:.7rem; }
+.changelog-history summary { cursor:pointer; font-weight:600; overflow-wrap:anywhere; }
+.changelog-history details[open] summary { margin-bottom:.45rem; }
+
+/* Match the app's black-and-gold learning path without changing global controls. */
+.account-modal .btn.primary:not(.account-danger), .changelog-modal .btn.primary { color:#181106; border-color:#edc377; background:linear-gradient(145deg,#f1d89b,#c69847); box-shadow:0 6px 16px #b58b3833; }
+.account-modal .btn.primary:not(.account-danger):hover, .changelog-modal .btn.primary:hover { color:#181106; border-color:#f5dc9a; background:#f1d89b; }
+.account-modal .btn.ghost:not(.account-danger), .changelog-modal .btn.ghost { color:var(--text); border-color:var(--line); background:var(--surface); box-shadow:none; }
+.account-modal .btn.ghost:not(.account-danger):hover, .changelog-modal .btn.ghost:hover { border-color:#bd9954; background:var(--control-surface-hover); }
+.account-modal .btn.account-danger { color:#d95555; border-color:#b66; background:color-mix(in srgb,#b44,transparent 90%); box-shadow:none; }
+[data-theme="dark"] .account-modal .btn.account-danger {color:#ef9292;}
+.account-modal .btn:focus-visible, .changelog-modal .btn:focus-visible { outline:2px solid #d5ae65; outline-offset:3px; }
+/* Account entry is visible on the first screen; only configured/explicit preview builds show it. */
+.header-account-cta[hidden] {display:none!important;}
+.header-account-cta {display:flex;align-items:center;justify-content:center;gap:8px;flex:0 0 auto;min-height:44px;padding:5px 12px;border:1px solid #edc377;border-radius:9px;color:#181106;background:linear-gradient(145deg,#f1d89b,#c69847);cursor:pointer;box-shadow:none;}
+.header-account-cta:hover {background:#f1d89b;border-color:#f5dc9a;}
+.header-account-cta:focus-visible {outline:2px solid #d5ae65;outline-offset:3px;}
+.header-account-cta svg {width:23px;height:23px;flex-shrink:0;}
+.header-account-label {display:grid;line-height:1.13;text-align:left;white-space:nowrap;gap:2px;}
+.header-account-label strong {font-size:.85rem;font-weight:800;}
+.header-account-label small {font-size:.65rem;font-weight:650;}
+.account-demo-note {padding:10px;border:1px solid #b49250;border-radius:8px;background:color-mix(in srgb,#b49250,transparent 90%);overflow-wrap:anywhere;}
+@media (max-width:480px) {
+  .app-header:has(.header-account-cta:not([hidden])) {gap:4px;}
+  .app-header:has(.header-account-cta:not([hidden])) .brand-mark {width:64px;flex-shrink:1;min-width:45px;}
+  .app-header:has(.header-account-cta:not([hidden])) .header-actions {gap:4px;align-items:center;}
+  .app-header:has(.header-account-cta:not([hidden])) .header-notification-toggle,.app-header:has(.header-account-cta:not([hidden])) .header-social-toggle {width:32px;height:36px;}
+  .app-header:has(.header-account-cta:not([hidden])) .header-settings-toggle {width:34px;padding:0;justify-content:center;}
+  .app-header:has(.header-account-cta:not([hidden])) .header-settings-toggle [data-setting-label="settings"] {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .header-account-cta {min-height:40px;padding:4px 7px;gap:5px;}
+  .header-account-cta svg {width:19px;height:19px;}
+  .header-account-label strong {font-size:.8rem;}
+  .header-account-label small {font-size:.61rem;}
+}
+
+.account-email-panel,.account-email-form {display:grid;gap:12px;min-width:0;}
+.account-email-form label {font-size:.87rem;font-weight:700;color:var(--text);}
+.account-email-form input {width:100%;min-width:0;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--surface);font-size:16px;}
+.account-email-form input:focus-visible {outline:2px solid #d5ae65;outline-offset:2px;}
+.account-email-form input[name="code"] {font-variant-numeric:tabular-nums;letter-spacing:.18em;}

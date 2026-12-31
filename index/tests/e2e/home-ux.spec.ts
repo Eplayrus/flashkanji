@@ -1,13 +1,14 @@
+import changelog from "./helpers/changelog-data";
 import {expect, test} from "@playwright/test";
 for(const viewport of [{width:320,height:700},{width:390,height:844},{width:1440,height:900}]) {
   test("simple Home reveals real tools and settings on demand at " + viewport.width, async ({page})=>{
     await page.setViewportSize(viewport);
-    await page.addInitScript(()=>{
+    await page.addInitScript((changelogVersion)=>{
       localStorage.setItem("flashKanjiOnboardingCompleted.v3","true");
       localStorage.setItem("flashKanji.hasVisited","true");
-      localStorage.setItem("flashKanji.changelog.lastSeenVersion","2026.08.27");
+      localStorage.setItem("flashKanji.changelog.lastSeenVersion",changelogVersion);
       if(!localStorage.getItem("flashKanji.progress.v2")) localStorage.setItem("flashKanji.progress.v2",JSON.stringify({settings:{language:"ru",languageManuallySelected:true}}));
-    });
+    }, changelog.currentVersion);
     await page.goto("./#home");
     const home=page.locator(".home-v2");
     const primary=home.locator(".home-v2-primary");
@@ -64,12 +65,12 @@ for(const viewport of [{width:320,height:700},{width:390,height:844},{width:1440
 
 
 test("daily Continue follows read, due SRS, then practice without repeating completed passage", async ({page}) => {
-  await page.addInitScript(()=>{
+  await page.addInitScript((changelogVersion)=>{
     localStorage.setItem("flashKanjiOnboardingCompleted.v3","true");
     localStorage.setItem("flashKanji.hasVisited","true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion","2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion",changelogVersion);
     if (!localStorage.getItem("flashKanji.progress.v2")) localStorage.setItem("flashKanji.progress.v2", JSON.stringify({settings:{language:"ru",languageManuallySelected:true}}));
-  });
+  }, changelog.currentVersion);
   await page.goto("./#home");
   const home=page.locator(".home-v2");
   await expect(home).toHaveAttribute("data-home-next","read");
@@ -99,12 +100,12 @@ test("daily Continue follows read, due SRS, then practice without repeating comp
 
 
 test("cold Continue does not lose a click when textbook catalogs are slow", async ({page}) => {
-  await page.addInitScript(()=>{
+  await page.addInitScript((changelogVersion)=>{
     localStorage.setItem("flashKanjiOnboardingCompleted.v3","true");
     localStorage.setItem("flashKanji.hasVisited","true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion","2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion",changelogVersion);
     localStorage.setItem("flashKanji.progress.v2",JSON.stringify({settings:{language:"ru",languageManuallySelected:true},dailyReaderCompleted:{"station:N5":new Date().toISOString()}}));
-  });
+  }, changelog.currentVersion);
   let release!:()=>void; const blocked=new Promise<void>(resolve=>{release=resolve});
   await page.route(/\/data\/(?:jlpt-lessons\.json|jlpt\/n5\/lessons\.json)/,async route=>{await blocked;await route.continue().catch(()=>{});});
   try {

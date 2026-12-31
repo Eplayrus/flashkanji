@@ -1,5 +1,6 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test, type Page } from "@playwright/test";
-import { performanceProgress, installPerformanceProbe, measureHome } from "./helpers/performance-fixture.mjs";
+import { performanceProgress, installPerformanceProbe, measureHome, fullDictionaryCardCount } from "./helpers/performance-fixture.mjs";
 
 declare global {
   interface Window {
@@ -15,10 +16,10 @@ test.use({
 });
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((changelogVersion) => {
     localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
     localStorage.setItem("flashKanji.hasVisited", "true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
     window.__flashKanjiClickFrameDelays = [];
     document.addEventListener("pointerdown", () => {
       const startedAt = performance.now();
@@ -27,7 +28,7 @@ test.beforeEach(async ({ page }) => {
         window.__flashKanjiClickFrameDelays.push(performance.now() - startedAt);
       });
     }, { capture: true });
-  });
+  }, changelog.currentVersion);
 });
 
 async function clickRouteAndMeasure(page: Page, route: string, heading: RegExp) {
@@ -233,7 +234,11 @@ test("Eva Room statistics do not sort the entire study queue for every achieveme
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   await page.goto("./#dictionary");
   await expect(page.locator("#app")).toHaveAttribute("aria-busy", "false");
-  await page.waitForTimeout(4500);
+  // The initial dictionary shell may still be rendering its larger, deferred
+  // catalog. Measure Eva's own statistics on actual ready data, not a timer.
+  const total = fullDictionaryCardCount();
+  await expect(page.locator("#app .section-head p").first()).toHaveText(new RegExp(`${total}/${total}$`), { timeout: 45_000 });
+  await page.evaluate(() => new Promise(resolve => requestIdleCallback(resolve)));
   const result = await page.evaluate(() => new Promise<{ readyMs: number; maxTaskMs: number }>((resolve) => {
     const tasks: number[] = [];
     const start = performance.now();
@@ -252,4 +257,22 @@ test("Eva Room statistics do not sort the entire study queue for every achieveme
   expect(result.readyMs).toBeLessThan(1200);
   expect(result.maxTaskMs).toBeLessThan(1000);
   await expect(page.locator(".eva-room-page")).toBeVisible();
+  await page.evaluate(() => new Promise(resolve => requestIdleCallback(resolve)));
+  const earned = ["first_kanji", "moon_student", "knowledge_collector", "library_keeper", "first_memory", "strong_memory", "iron_memory", "moon_memory"];
+  const stableRewards = () => page.evaluate(ids => {
+    const progress = JSON.parse(localStorage.getItem("flashKanji.progress.v2") || "{}");
+    return { unlocked: ids.map(id => Boolean(progress.achievements?.[id]?.unlockedAt)),
+      counts: ids.map(id => (progress.transactions || []).filter((entry: {reason:string}) => entry.reason === `achievement:${id}`).length),
+      advanced: Boolean(progress.achievements?.kanji_sage?.unlockedAt) };
+  }, earned);
+  const first = await stableRewards();
+  expect(first.unlocked).toEqual(earned.map(() => true));
+  expect(first.counts).toEqual(earned.map(() => 1));
+  expect(first.advanced).toBe(false);
+  await page.evaluate(() => { location.hash = "dictionary"; });
+  await expect(page.locator("#app .dictionary-grid")).toBeVisible();
+  await page.evaluate(() => { location.hash = "eva-room"; });
+  await expect(page.locator(".eva-room-page")).toBeVisible();
+  await page.evaluate(() => new Promise(resolve => requestIdleCallback(resolve)));
+  expect(await stableRewards()).toEqual(first);
 });

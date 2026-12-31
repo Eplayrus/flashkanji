@@ -109,9 +109,10 @@ function downloadPageRoutePlugin(): Plugin {
       });
     },
     configurePreviewServer(server) {
-      const htmlPath = fileURLToPath(new URL("./dist/download/index.html", import.meta.url));
-      const notFoundPath = fileURLToPath(new URL("./dist/404.html", import.meta.url));
-      const distDir = fileURLToPath(new URL("./dist", import.meta.url));
+      // Preview must validate against the exact selected artifact, not a stale default dist.
+      const distDir = path.resolve(server.config.root, server.config.build.outDir);
+      const htmlPath = path.join(distDir, "download", "index.html");
+      const notFoundPath = path.join(distDir, "404.html");
       server.middlewares.use(async (request, response, next) => {
         if (isLegacyIndexRoute(request.url)) {
           response.statusCode = 308;

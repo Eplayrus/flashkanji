@@ -274,6 +274,10 @@
         </button>
       </div>
       <div class="header-actions">
+        <button class="header-account-cta" type="button" data-action="account-open" hidden aria-label="Войти или создать аккаунт">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3.3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 20v-1.6a7 7 0 0 1 14 0V20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span class="header-account-label"><strong>Войти</strong><small>Создать аккаунт</small></span>
+        </button>
         <button class="icon-btn header-notification-toggle" type="button" data-action="notification-center" aria-pressed="false" aria-label="Уведомления" title="Уведомления" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M12 4.25a4.25 4.25 0 0 0-4.25 4.25v2.12c0 .79-.18 1.56-.53 2.25L6 15.56c-.2.4.09.87.54.87h10.92c.45 0 .74-.47.54-.87l-1.22-2.69a4.75 4.75 0 0 1-.53-2.25V8.5A4.25 4.25 0 0 0 12 4.25Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2" />
@@ -294,6 +298,7 @@
         </button></div>
             <div class="header-setting-row"><span data-setting-label="export">Экспорт прогресса</span><button class="icon-btn" type="button" data-action="export" aria-label="Экспорт прогресса" title="Экспорт">⇩</button></div>
             <div class="header-setting-row"><span data-setting-label="import">Импорт прогресса</span><button class="icon-btn" type="button" data-action="import" aria-label="Импорт прогресса" title="Импорт">⇧</button></div>
+            <div class="header-setting-row"><span data-setting-label="changelog">Что нового</span><button class="btn ghost" type="button" data-action="open-changelog">История</button></div>
           </div>
         </details>
       </div>

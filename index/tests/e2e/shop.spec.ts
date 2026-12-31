@@ -1,11 +1,12 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((changelogVersion) => {
     localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
     localStorage.setItem("flashKanji.hasVisited", "true");
     if (!localStorage.getItem("flashKanji.progress.v2")) {
       localStorage.setItem("flashKanji.progress.v2", JSON.stringify({
@@ -24,7 +25,7 @@ test.beforeEach(async ({ page }) => {
         seen: []
       }));
     }
-  });
+  }, changelog.currentVersion);
 });
 
 test("customization shop shows catalog, charges once, and persists purchase", async ({ page }) => {

@@ -1,18 +1,19 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test } from "@playwright/test";
 
-test.use({ serviceWorkers: "block" });
+test.use({ serviceWorkers: "block", timezoneId: "UTC" });
 
 const renderer = (url:string) => /\/assets\/(n[1-4]|kana)-[A-Za-z0-9_-]+\.js(?:\?|$)/i.test(url);
 const rendererLevel = (url:string, level:string) => new RegExp(`/assets/${level.toLowerCase()}-[A-Za-z0-9_-]+\\.js(?:\\?|$)`, 'i').test(url);
-const setup = () => {
+const setup = (changelogVersion:string) => {
   localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
   localStorage.setItem("flashKanji.hasVisited", "true");
-  localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+  localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
   if (!localStorage.getItem("flashKanji.progress.v2")) localStorage.setItem("flashKanji.progress.v2", JSON.stringify({settings:{language:"en",languageManuallySelected:true},xp:321}));
 };
 
 test("cold Home and ordinary review do not request advanced textbook renderer chunks", async ({page})=>{
-  await page.addInitScript(setup);
+  await page.addInitScript(setup,changelog.currentVersion);
   const requests:string[]=[];page.on('request',req=>requests.push(req.url()));
   await page.goto('./#home'); await expect(page.locator('.home-v2')).toBeVisible();
   await page.waitForTimeout(2000);
@@ -24,7 +25,7 @@ test("cold Home and ordinary review do not request advanced textbook renderer ch
 
 for (const level of ['N4','N3','N2','N1','kana']) {
   test(`cold direct ${level} route imports its renderer only`,async ({page})=>{
-    await page.addInitScript(setup);
+    await page.addInitScript(setup,changelog.currentVersion);
     const requests:string[]=[];page.on('request',req=>requests.push(req.url()));
     const url = level==='kana' ? './#textbooks/hiragana' : `./#textbooks/${level}`;
     await page.goto(url);
@@ -38,7 +39,7 @@ for (const level of ['N4','N3','N2','N1','kana']) {
 }
 
 test('delayed renderer import cannot override Home or a newly selected level',async ({page})=>{
-  await page.addInitScript(setup);
+  await page.addInitScript(setup,changelog.currentVersion);
   let release!:()=>void; const gate=new Promise<void>(resolve=>{release=resolve});
   let blocked=false;
   await page.route(/\/assets\/n4-[A-Za-z0-9_-]+\.js(?:\?|$)/i,async route=>{blocked=true;await gate;await route.continue().catch(()=>{});});
@@ -58,10 +59,12 @@ test('delayed renderer import cannot override Home or a newly selected level',as
 });
 
 test('failed renderer import shows explicit recovery and preserves saved progress',async ({page})=>{
-  await page.addInitScript(()=>{
+  // Fix daytime independently of CI host or user time zone: night is a real separate reward.
+  await page.clock.setFixedTime(new Date('2026-12-30T12:00:00Z'));
+  await page.addInitScript((changelogVersion)=>{
     localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
     localStorage.setItem("flashKanji.hasVisited", "true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
     if (!localStorage.getItem("flashKanji.progress.v2")) {
       const at = "2026-01-01T00:00:00.000Z";
       localStorage.setItem("flashKanji.progress.v2", JSON.stringify({
@@ -75,7 +78,7 @@ test('failed renderer import shows explicit recovery and preserves saved progres
         }
       }));
     }
-  });
+  },changelog.currentVersion);
   const snapshot = () => page.evaluate(()=>JSON.parse(localStorage.getItem('flashKanji.progress.v2')||'{}'));
   const rewardTransactions = (progress: any) => (progress.transactions || []).filter((entry: any)=>entry.reason === 'achievement:n4_next_step');
   let rejected=false;
@@ -124,4 +127,27 @@ test('failed renderer import shows explicit recovery and preserves saved progres
   expect(rewardTransactions(again)).toEqual(rewardTransactions(after));
   expect(again.cards["1"]).toEqual(prior.cards["1"]);
   expect(again.n4Course.completedLessons).toEqual(prior.n4Course.completedLessons);
+});
+
+test('night visit reward is genuine after study navigation and paid once across reload',async ({page})=>{
+  await page.clock.setFixedTime(new Date('2026-12-30T23:00:00Z'));
+  await page.addInitScript(setup,changelog.currentVersion);
+  const snapshot = () => page.evaluate(()=>JSON.parse(localStorage.getItem('flashKanji.progress.v2')||'{}'));
+  const rewards = (p:any) => (p.transactions || []).filter((t:any)=>t.reason==='achievement:leya_nearby');
+  // NightVisit is recorded at boot; the current app settles earned rewards on study progress interactions.
+  await page.goto('./#achievements');
+  await expect.poll(async()=> (await snapshot()).secrets?.nightVisit).toBe(true);
+  await expect(page.getByText('Leya nearby',{exact:true})).toBeVisible();
+  await page.evaluate(()=>location.hash='textbooks/N4');
+  await expect(page.locator('#app .n4-course-page .n5-lesson-grid')).toBeVisible();
+  await expect.poll(async()=> (await snapshot()).achievements?.leya_nearby?.rewardXp,{timeout:15000}).toBe(70);
+  const first = await snapshot();
+  expect(first.achievements.leya_nearby).toMatchObject({rewardXp:70,rewardFragments:20});
+  expect(rewards(first)).toHaveLength(1);
+  expect(rewards(first)[0]).toMatchObject({xp:70,coins:20});
+  await page.reload();
+  await expect.poll(async()=> (await snapshot()).appOpens,{timeout:15000}).toBeGreaterThan(first.appOpens);
+  const again=await snapshot();
+  expect(rewards(again)).toEqual(rewards(first));
+  expect(again.achievements.leya_nearby).toEqual(first.achievements.leya_nearby);
 });

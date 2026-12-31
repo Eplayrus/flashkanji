@@ -58,6 +58,7 @@ export function decideChangelogVisibility(
 
   const existingUser = Boolean(
     options.hadPriorVisit ||
+    lastSeenVersion ||
     safeStorageGet(storage, FLASH_KANJI_HAS_VISITED_KEY) === "true" ||
     (options.useProgressSignals !== false && hasProgressSignals(progress))
   );

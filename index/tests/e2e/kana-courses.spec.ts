@@ -1,17 +1,18 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((changelogVersion) => {
     localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
     localStorage.setItem("flashKanji.hasVisited", "true");
     // These legacy assertions intentionally verify Russian labels. Do not rely on the app's English guest default.
     if (!localStorage.getItem("flashKanji.progress.v2")) {
       localStorage.setItem("flashKanji.progress.v2", JSON.stringify({ settings: { language: "ru", languageAutoDetected: false, languageManuallySelected: true } }));
     }
-  });
+  }, changelog.currentVersion);
 });
 
 test("kana courses appear in textbooks and load lazily inside the app shell", async ({ page, request }) => {

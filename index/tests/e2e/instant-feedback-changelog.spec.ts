@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-const CHANGELOG_VERSION = "2026.08.27";
+import changelog from "./helpers/changelog-data";
+
+const CHANGELOG_VERSION = changelog.currentVersion;
+const CURRENT_ENTRY = changelog.entries.find(entry => entry.version === CHANGELOG_VERSION)!;
+const OLDER_ENTRY = changelog.entries.find(entry => entry.version !== CHANGELOG_VERSION)!;
+const OLD_VERSION = OLDER_ENTRY.version;
 const LAST_SEEN_KEY = "flashKanji.changelog.lastSeenVersion";
 const HAS_VISITED_KEY = "flashKanji.hasVisited";
 
@@ -98,22 +103,22 @@ test("new user does not see changelog and is marked current", async ({ page }) =
 });
 
 test("existing user sees changelog once per version", async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((oldVersion) => {
     if (sessionStorage.getItem("__flashKanjiE2eReturningChangelogSeeded")) return;
     sessionStorage.setItem("__flashKanjiE2eReturningChangelogSeeded", "true");
-    localStorage.removeItem("flashKanji.changelog.lastSeenVersion");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", oldVersion);
     localStorage.removeItem("flashKanji.hasVisited");
     localStorage.setItem("flashKanji.progress.v2", JSON.stringify({
       appOpens: 3,
       cards: { "1": { state: "Review", dueAt: new Date(Date.now() - 60_000).toISOString(), reviewCount: 1 } },
       settings: { language: "ru", languageAutoDetected: false, languageManuallySelected: true }
     }));
-  });
+  }, OLD_VERSION);
 
   await page.goto("./#home");
   await expect(page.locator(".changelog-modal")).toBeVisible();
-  await expect(page.locator(".changelog-modal")).toContainText("Уроки и комната Евы стали надёжнее");
-  await expect(page.locator(".changelog-modal")).toContainText("Завершённые уроки теперь сохраняются надёжно");
+  await expect(page.locator(".changelog-modal")).toContainText(CURRENT_ENTRY.title.ru);
+  for (const item of CURRENT_ENTRY.items.ru) await expect(page.locator(".changelog-modal")).toContainText(item);
   await page.locator('[data-action="close-changelog"]').click();
   await expect(page.locator(".changelog-modal")).toHaveCount(0);
   await expect.poll(async () => page.evaluate((key) => localStorage.getItem(key), LAST_SEEN_KEY)).toBe(CHANGELOG_VERSION);
@@ -122,6 +127,37 @@ test("existing user sees changelog once per version", async ({ page }) => {
   await expect(page.locator("#app")).toHaveAttribute("aria-busy", "false");
   await page.waitForTimeout(500);
   await expect(page.locator(".changelog-modal")).toHaveCount(0);
+  await page.locator("#headerSettings summary").click();
+  await page.locator('[data-action="open-changelog"]').click();
+  await expect(page.locator(".changelog-modal")).toBeVisible();
+  await expect(page.locator(".changelog-modal")).toContainText(CURRENT_ENTRY.title.ru);
+  const older = page.locator(".changelog-history details").filter({ hasText: OLD_VERSION }).first();
+  await expect(older).toBeVisible();
+  await older.locator("summary").click();
+  await expect(older).toHaveAttribute("open", "");
+  await expect(older).toContainText(OLDER_ENTRY.items.ru[0]);
+  await page.locator('[data-action="close-changelog"]').click();
+  await expect(page.locator(".changelog-modal")).toHaveCount(0);
+  expect(await page.evaluate(key => localStorage.getItem(key), LAST_SEEN_KEY)).toBe(CHANGELOG_VERSION);
+});
+
+test("an update opened through a deep link waits for Home without consuming the version", async ({ page }) => {
+  await page.addInitScript((oldVersion) => {
+    if (sessionStorage.getItem("__flashKanjiE2eDeepChangelogSeeded")) return;
+    sessionStorage.setItem("__flashKanjiE2eDeepChangelogSeeded", "true");
+    localStorage.setItem("flashKanji.hasVisited", "true");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", oldVersion);
+    localStorage.setItem("flashKanji.progress.v2", JSON.stringify({ appOpens: 4, settings: { language: "ru", languageManuallySelected: true } }));
+  }, OLD_VERSION);
+  await page.goto("./#dictionary");
+  await expect(page.locator("#app")).toHaveAttribute("aria-busy", "false");
+  await page.waitForTimeout(500);
+  await expect(page.locator(".changelog-modal")).toHaveCount(0);
+  expect(await page.evaluate(key => localStorage.getItem(key), LAST_SEEN_KEY)).toBe(OLD_VERSION);
+  await page.evaluate(() => { location.hash = "#home"; });
+  await expect(page.locator(".changelog-modal")).toBeVisible();
+  await page.locator('[data-action="close-changelog"]').click();
+  await expect.poll(async () => page.evaluate(key => localStorage.getItem(key), LAST_SEEN_KEY)).toBe(CHANGELOG_VERSION);
 });
 
 test("changelog content follows saved English language", async ({ page }) => {
@@ -139,8 +175,8 @@ test("changelog content follows saved English language", async ({ page }) => {
 
   await page.goto("./#home");
   await expect(page.locator(".changelog-modal")).toBeVisible();
-  await expect(page.locator(".changelog-modal")).toContainText("Lessons and Eva Room are more reliable");
-  await expect(page.locator(".changelog-modal")).toContainText("Completed lessons now stay completed");
+  await expect(page.locator(".changelog-modal")).toContainText(CURRENT_ENTRY.title.en);
+  for (const item of CURRENT_ENTRY.items.en) await expect(page.locator(".changelog-modal")).toContainText(item);
 });
 
 declare global {

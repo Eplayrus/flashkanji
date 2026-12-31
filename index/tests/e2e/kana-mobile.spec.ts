@@ -1,13 +1,14 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
 for (const [width, height] of [[320, 700], [360, 800], [390, 844], [412, 915], [674, 1536], [768, 1024]]) {
   test(`kana and N5 overview/lesson fit ${width}x${height} without clipped controls`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height });
-    await page.addInitScript(() => {
+    await page.addInitScript((changelogVersion) => {
       localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
-      localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
-    });
+      localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
+    }, changelog.currentVersion);
     for (const route of ["hiragana", "hiragana/lesson-1", "katakana", "katakana/lesson-1", "N5", "N5/n5-lesson-1"]) {
       await page.goto(`./#textbooks/${route}`);
       const loaded = route.startsWith("N5") ? ".n5-hero, .lesson-study-card" : route.includes("/") ? ".kana-lesson-hero-card" : ".kana-course-hero";

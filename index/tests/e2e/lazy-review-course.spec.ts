@@ -1,14 +1,15 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
 
 const seed = (language: "en" | "ru", cards: Record<string, unknown> = {}) => ({
-  settings: { language, languageManuallySelected: true }, cards
+  progress:{settings: { language, languageManuallySelected: true }, cards},changelogVersion:changelog.currentVersion
 });
-const setup = (p: object) => {
+const setup = ({progress:p,changelogVersion}:{progress:object,changelogVersion:string}) => {
   localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
   localStorage.setItem("flashKanji.hasVisited", "true");
-  localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+  localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
   if (!localStorage.getItem("flashKanji.progress.v2")) localStorage.setItem("flashKanji.progress.v2", JSON.stringify(p));
 };
 

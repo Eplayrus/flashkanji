@@ -14,6 +14,8 @@ export interface NavigationMeasurement {
   functions: Record<string, { count: number; ms: number }>;
   tasks: Array<{ start: number; ms: number }>;
 }
-export function performanceProgress(size?: "fresh" | "medium" | "power"): Record<string, unknown>;
-export function installPerformanceProbe(progress: Record<string, unknown>): void;
+export interface PerformanceFixture { progress: Record<string, unknown>; changelogVersion: string }
+export function fullDictionaryCardCount(): number;
+export function performanceProgress(size?: "fresh" | "medium" | "power"): PerformanceFixture;
+export function installPerformanceProbe(fixture: PerformanceFixture): void;
 export function measureHome(page: Page): Promise<NavigationMeasurement>;

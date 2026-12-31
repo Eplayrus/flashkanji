@@ -1,7 +1,8 @@
 import { NOT_FOUND_ROUTE, createRenderCoordinator, installHashRouter, isAppShellPathname, isRegisteredRoute, matchPathname, notFound, parseHash } from "./router";
 import { calculateNextProgress, createReviewSession, dueReviewCards, enrollMissingCards, reconcileCardAliases, countCanonicalReviews, migrateCardProgress } from "./services/srs";
-import { readStoredProgress, writeStoredProgress, migrateCardMap } from "./services/storage";
+import { readStoredProgress, writeStoredProgress, migrateCardMap, STORAGE_KEY } from "./services/storage";
 import { createResourceCache } from "./services/resource-cache";
+import { LocalProgressOwnership, PROGRESS_OWNER_KEY } from "./services/progressOwnership";
 import { hasEnoughSentenceTiles } from "./services/sentence-eligibility";
 import { buildKanjiSpeechItems, pickKanjiSpeechItem, speakJapaneseReading } from "./services/kanjiTts";
 import { knownLocalAudioPath, matchingLocalReadingPath, playPreparedMedia, stopPreparedMedia } from "./audio/preparedAudio";
@@ -22,8 +23,6 @@ import {
     trackMetrikaPageView
 } from "./services/metrika";
 import {
-    CHANGELOG_LAST_SEEN_VERSION_KEY,
-    FLASH_KANJI_HAS_VISITED_KEY,
     decideChangelogVisibility,
     markChangelogHandled,
     normalizeChangelogPayload
@@ -408,6 +407,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     let cardLookupCache = null;
     let reviewContentPromise = null;
     let reviewContentReady = false;
+    let reviewContentGeneration = 0;
     // Per-snapshot/content checkpoints. Imports get a new snapshot; changed course
     // content or completion facts invalidate only that course's enrollment repair.
     const enrollmentCheckpoints = new WeakMap();
@@ -487,6 +487,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     document.addEventListener("click", recordUserInteraction, { passive: true, capture: true });
     document.addEventListener("keydown", recordUserInteraction, { passive: true, capture: true });
     document.addEventListener("click", handleClick);
+    document.addEventListener("submit", event => {
+        const form = event.target;
+        if (form instanceof HTMLFormElement && form.dataset.accountEmailForm) { event.preventDefault(); void handleAccountAction(form.dataset.accountEmailForm, form); }
+    });
     document.addEventListener("pointerdown", handleEvaDirectPointer);
     document.addEventListener("input", handleInput);
     document.addEventListener("change", handleInput);
@@ -568,6 +572,14 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 dispatchEvaEvent("room_opened");
         }
     });
+    let accountSyncController = null;
+    let accountModalOpen = false;
+    let accountDeleteConfirm = false;
+    let accountView = null;
+    let accountUIError = "";
+    let accountEmailStep = "", accountEmailAddress = "", accountEmailBusy = false, accountEmailResendAt = 0;
+    let localProgressOwnership = null;
+    let localOwnerWarningShown = false;
     boot();
     async function boot() {
         if (await forcePwaCacheResetIfNeeded())
@@ -581,7 +593,11 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             app.innerHTML = renderLoading();
         else
             app.setAttribute("aria-busy", "true");
+        localProgressOwnership ||= new LocalProgressOwnership(safeLocalStorage());
         state.progress = loadProgress();
+        window.addEventListener("storage", event => {
+            if (event.key === PROGRESS_OWNER_KEY && !localProgressOwnership.canUse()) noteLocalOwnerChange();
+        });
         applyExplicitLocaleFromUrl();
         syncUxSoundSettings();
         syncHeaderSoundButton();
@@ -612,6 +628,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             applyRouteMatch(validateRouteMatchEntities(readCurrentRouteMatch()));
             saveProgress();
             render();
+            void initializeAccountSync().catch(error => console.warn("Account sync initialization unavailable.", error));
             scheduleIdleTask(() => {
                 void loadBootAncillaryData({ hadPriorVisit }).catch((error) => console.warn("Boot ancillary data failed to load.", error));
             }, { timeout: 1500 });
@@ -718,27 +735,42 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             }, 0);
         });
     }
-    function applyChangelogPayload(payload, hadPriorVisit = false) {
-        changelogLoadStarted = true;
-        pendingChangelogExistingUser = Boolean(hadPriorVisit);
-        state.changelogModal = null;
-        const changelog = normalizeChangelogPayload(payload);
-        if (!changelog)
-            return false;
-        state.changelog = changelog;
-        const decision = decideChangelogVisibility(changelog, state.progress, safeLocalStorage(), { hadPriorVisit: pendingChangelogExistingUser, useProgressSignals: false });
+    function maybeShowPendingChangelog() {
+        if (!state.changelog || state.changelogModal) return false;
+        const decision = decideChangelogVisibility(state.changelog, state.progress, safeLocalStorage(), { hadPriorVisit: pendingChangelogExistingUser, useProgressSignals: false });
         if (decision.shouldMarkHandled) {
             markChangelogHandled(decision.currentVersion, safeLocalStorage());
             return false;
         }
-        if (!decision.shouldShow || !decision.entry)
-            return false;
-        if (state.route !== "home") {
-            markChangelogHandled(decision.currentVersion, safeLocalStorage());
-            return false;
-        }
+        if (!decision.shouldShow || !decision.entry || state.route !== "home" || onboardingActive || accountModalOpen || state.detailCardId || isRewardModalVisible() || state.finalTestModal || state.contactModal || state.pwaInstallHelpVisible || state.navMenu) return false;
+        const settings = document.querySelector("#headerSettings");
+        if (settings?.open) settings.open = false;
         state.changelogModal = { version: decision.currentVersion, entry: decision.entry };
+        scheduleChangelogFocus();
         return true;
+    }
+    function applyChangelogPayload(payload, hadPriorVisit = false) {
+        changelogLoadStarted = true;
+        pendingChangelogExistingUser = Boolean(hadPriorVisit);
+        const changelog = normalizeChangelogPayload(payload);
+        if (!changelog) return false;
+        state.changelog = changelog;
+        return maybeShowPendingChangelog();
+    }
+    async function openChangelogHistory() {
+        const settings = document.querySelector("#headerSettings");
+        if (settings) settings.open = false;
+        const changelog = state.changelog || normalizeChangelogPayload(await fetchJson(DATA_URLS.changelog, () => null));
+        if (!changelog) {
+            toast(lang() === "ru" ? "История обновлений недоступна офлайн." : "Update history is unavailable offline.");
+            return;
+        }
+        state.changelog = changelog;
+        const entry = changelog.entries.find(item => item.version === changelog.currentVersion) || changelog.entries[0];
+        if (!entry) return;
+        state.changelogModal = { version: changelog.currentVersion, entry, history: true };
+        render();
+        scheduleChangelogFocus();
     }
     async function maybeLoadChangelog(hadPriorVisit = pendingChangelogExistingUser) {
         const payload = await fetchJson(DATA_URLS.changelog, () => null);
@@ -985,15 +1017,27 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function reviewCheckLabel() {
         return lang() === "ru" ? "Проверить повторения" : "Check reviews";
     }
+    function invalidateReviewContent() {
+        // Account transfer/import may replace progress while a former review
+        // loader is waiting for network data. Static resources can stay cached,
+        // but only the latest progress generation can validate its review queue.
+        reviewContentGeneration += 1;
+        reviewContentReady = false;
+        reviewContentPromise = null;
+        reviewBacklogCache = null;
+    }
     async function ensureReviewContentData() {
         if (reviewContentReady) return;
         if (reviewContentPromise) return reviewContentPromise;
+        const generation = reviewContentGeneration;
+        const isCurrent = () => generation === reviewContentGeneration;
         reviewContentPromise = (async () => {
             // A new user has no queue to validate. For returning users load card entities
             // and only their used courses, not dictionary metadata, strokes or all texts.
             if (hasSavedStudyProgress()) {
                 if (!state.deferredDataLoaded) {
                     const course = await loadCourse();
+                    if (!isCurrent()) return;
                     if (!state.deferredDataLoaded) {
                         state.lessons = course.lessons;
                         state.cards = course.cards;
@@ -1005,21 +1049,44 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                     }
                 }
                 await loadStudyCatalogData();
+                if (!isCurrent()) return;
                 const usedLevels = LEVEL_ORDER.filter((level) => {
                     const course = state.progress[`${level.toLowerCase()}Course`];
                     return Object.keys(course?.completedLessons || {}).length || Object.keys(course?.exerciseSrs || {}).length;
                 });
-                await Promise.all(usedLevels.map((level) => ensureJlptCourseData(level, { renderAfter: false })));
+                // The shared catalog may have been memoized for a different local
+                // account. Explicitly load the CURRENT progress's used kana courses.
+                const usedKana = ["hiragana", "katakana"].filter(slug => {
+                    const course = state.progress.kanaCourses?.courses?.[slug];
+                    return Object.keys(course?.lessons || {}).length || Object.keys(course?.review || {}).length;
+                });
+                if (usedKana.some(slug => !kanaCatalogEntry(slug))) {
+                    const payload = await fetchJsonRequired(DATA_URLS.kanaCatalog);
+                    if (!isCurrent()) return;
+                    state.kanaCatalog = normalizeKanaCatalog(payload);
+                }
+                await Promise.all([
+                    ...usedLevels.map((level) => ensureJlptCourseData(level, { renderAfter: false })),
+                    ...usedKana.map(async slug => {
+                        const course = await ensureKanaCourseData(slug);
+                        if (!Array.isArray(course?.lessons) || !course.lessons.length) throw new Error(`Kana course unavailable: ${slug}`);
+                    })
+                ]);
+                if (!isCurrent()) return;
                 // Reading history needs reading sources, not vocabulary, strokes,
                 // monetization, every listening file and the entire deferred bundle.
                 if (Object.keys(state.progress.readingExercises || {}).some(id => !dailyReaderById.has(id)))
                     await loadReviewReadingData();
+                if (!isCurrent()) return;
                 hydrateProgress();
             }
+            if (!isCurrent()) return;
             reviewContentReady = true;
             reviewBacklogCache = null;
             if (state.route === "review" || state.route === "home") render();
         })().catch((error) => {
+            // A rejected old loader must never clear the active generation's promise.
+            if (!isCurrent()) return;
             reviewContentPromise = null;
             console.warn("Review content failed to load.", error);
         });
@@ -2027,7 +2094,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function readCustomizationStorage() {
         try {
-            const raw = localStorage.getItem(CUSTOMIZATION_STORAGE_KEY);
+            const raw = localProgressOwnership?.read(CUSTOMIZATION_STORAGE_KEY);
             if (!raw)
                 return defaultCustomization();
             const parsed = JSON.parse(raw);
@@ -2051,7 +2118,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function readStoredCustomizationBackgroundId() {
         try {
-            const raw = localStorage.getItem(CUSTOMIZATION_STORAGE_KEY);
+            const raw = localProgressOwnership?.read(CUSTOMIZATION_STORAGE_KEY);
             if (!raw)
                 return null;
             const parsed = JSON.parse(raw);
@@ -2074,7 +2141,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             customizationSaveQueued = false;
             state.customization.updatedAt = new Date().toISOString();
             try {
-                localStorage.setItem(CUSTOMIZATION_STORAGE_KEY, JSON.stringify(state.customization));
+                if (!writeOwnedLocalValue(CUSTOMIZATION_STORAGE_KEY, JSON.stringify(state.customization))) return;
             }
             catch (error) {
                 console.warn("Customization save failed.", error);
@@ -2101,8 +2168,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         }
         state.customization.updatedAt = new Date().toISOString();
         try {
-            localStorage.setItem(CUSTOMIZATION_STORAGE_KEY, JSON.stringify(state.customization));
-            return true;
+            return writeOwnedLocalValue(CUSTOMIZATION_STORAGE_KEY, JSON.stringify(state.customization));
         }
         catch (error) {
             console.warn("Customization save failed.", error);
@@ -3520,14 +3586,14 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         state.progress.settings.languageAutoDetected = false;
         state.progress.settings.languageManuallySelected = true;
         url.searchParams.delete("lang");
-        // Preserve the selected lesson, other query parameters and existing
-        // progress. Language is an explicit user choice.
+        // Preserve the selected lesson, other query parameters (including account
+        // callbacks) and existing progress. Language is an explicit user choice.
         history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
     function loadProgress() {
         const fresh = defaultProgress();
         try {
-            const saved = readStoredProgress();
+            const saved = readStoredProgress({ getItem: key => localProgressOwnership?.read(key) ?? null });
             if (!saved)
                 return fresh;
             return mergeProgress(fresh, saved);
@@ -4312,7 +4378,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const fresh = defaultEvaStateV2();
         let saved = null;
         try {
-            const raw = localStorage.getItem(EVA_STATE_STORAGE_KEY);
+            const raw = localProgressOwnership?.read(EVA_STATE_STORAGE_KEY);
             saved = raw ? JSON.parse(raw) : null;
         }
         catch (error) {
@@ -4404,8 +4470,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             evaSaveTimer = 0;
         }
         try {
-            localStorage.setItem(EVA_STATE_STORAGE_KEY, JSON.stringify(state.evaRuntime));
-            return true;
+            return writeOwnedLocalValue(EVA_STATE_STORAGE_KEY, JSON.stringify(state.evaRuntime));
         }
         catch (error) {
             console.warn("Eva state could not be saved.", error);
@@ -4613,7 +4678,15 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 window.clearTimeout(progressSaveTimer);
             progressSaveTimer = 0;
         }
-        return writeStoredProgress(state.progress);
+        if (!localProgressOwnership?.canUse()) {
+            noteLocalOwnerChange(true);
+            return false;
+        }
+        const saved = writeStoredProgress(state.progress, { setItem: (key, value) => {
+            if (!writeOwnedLocalValue(key, value)) throw new Error("local-save-failed");
+        } });
+        if (saved) accountSyncController?.markDirty();
+        return saved;
     }
     function saveProgress(options = {}) {
         if (!state.progress)
@@ -5716,6 +5789,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         });
     }
     function handleClick(event) {
+        if (event.target.classList?.contains("account-modal-backdrop")) {
+            closeAccountModal();
+            return;
+        }
         const settingsPanel = document.querySelector("#headerSettings[open]");
         if (settingsPanel && !event.target.closest("#headerSettings")) settingsPanel.open = false;
         if (event.target.classList?.contains("detail-backdrop")) {
@@ -5744,6 +5821,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (!target)
             return;
         const action = target.dataset.action;
+        if (action?.startsWith("account-")) {
+            void handleAccountAction(action, target);
+            return;
+        }
         if (action === "home-panel-toggle") {
             const panel = target.dataset.panel;
             if (panel === "reader") homeReaderOpen = !homeReaderOpen;
@@ -5858,6 +5939,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (action === "close-contact-modal") {
             state.contactModal = false;
             scheduleRender();
+        }
+        if (action === "open-changelog") {
+            void openChangelogHistory();
+            return;
         }
         if (action === "close-changelog") {
             closeChangelog();
@@ -6679,6 +6764,20 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         });
     }
     function handleKeydown(event) {
+        if (accountModalOpen) {
+            if (event.key === "Escape") { event.preventDefault(); closeAccountModal(); return; }
+            if (event.key === "Tab") {
+                const dialog = document.querySelector('.account-modal');
+                const items = Array.from(dialog?.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex]') || []).filter(item => item.tabIndex >= 0 && !item.matches(':disabled') && !item.closest('[hidden], [inert], [aria-hidden="true"]') && item.getClientRects().length && getComputedStyle(item).visibility === 'visible');
+                if (items.length) {
+                    const first = items[0], last = items[items.length - 1], active = document.activeElement;
+                    if (active === dialog || !dialog?.contains(active)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
+                    else if (event.shiftKey && active === first) { event.preventDefault(); last.focus(); }
+                    else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
+                }
+            }
+            return;
+        }
         if (handleFlashKanjiOnboardingKeydown(event))
             return;
         if (handleMoonCheatKey(event))
@@ -7036,7 +7135,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             if (!renderContext.isCurrent())
                 return;
             app.innerHTML = `${html}${renderSiteFooter()}${renderGlobalOverlays()}`;
-            document.body.classList.toggle("modal-open", Boolean(state.detailCardId || isRewardModalVisible() || state.finalTestModal || state.contactModal || state.pwaInstallHelpVisible || state.changelogModal));
+            document.body.classList.toggle("modal-open", Boolean(state.detailCardId || isRewardModalVisible() || state.finalTestModal || state.contactModal || state.pwaInstallHelpVisible || state.changelogModal || accountModalOpen));
             lastRenderedLocation = renderLocation;
             // Replacing the complete page can synchronously clamp the viewport.
             // Restore in the same frame; never chase a user with delayed timers.
@@ -7187,8 +7286,329 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         }
         link.setAttribute("href", new URL(pathname, location.origin).href);
     }
+    function localRecoverySnapshot() {
+        return { progress: state.progress, customization: state.customization, eva: state.evaRuntime };
+    }
+    function noteLocalOwnerChange(saveLatest = false) {
+        if (!state.progress) return;
+        if (!localOwnerWarningShown || saveLatest) localProgressOwnership?.saveRecovery(localRecoverySnapshot());
+        if (localOwnerWarningShown) return;
+        localOwnerWarningShown = true;
+        accountUIError = "local-owner-changed";
+        syncAccountChrome();
+        // The user can still export this tab's in-memory progress. Never reload
+        // automatically or replace it with a different account's data.
+        toast(lang() === "ru" ? "Другой вкладкой изменён локальный аккаунт. Сохрани прогресс этой вкладки и обнови страницу." : "Another tab changed the local account. Export this tab's progress and reload.");
+        if (accountModalOpen) render();
+    }
+    function canUseAccountProgress(accountId) {
+        if (!localProgressOwnership?.canUse()) { noteLocalOwnerChange(); return false; }
+        return localProgressOwnership.canUse(accountId);
+    }
+    function writeOwnedLocalValue(key, value) {
+        if (!localProgressOwnership?.canUse()) { noteLocalOwnerChange(true); return false; }
+        const saved = localProgressOwnership.write(key, value);
+        if (!saved && !localProgressOwnership.canUse()) noteLocalOwnerChange(true);
+        return saved;
+    }
+    function accountSyncSafeRoute() {
+        return Boolean(state.progress && ["home", "stats", "dictionary", "about", "download", "achievements"].includes(state.route)
+            && !state.detailCardId && !state.finalTestModal && (!isRewardModalVisible() || accountModalOpen));
+    }
+    function applyAccountProgress(candidate, accountId) {
+        if (!accountSyncSafeRoute() || !canUseAccountProgress() || !candidate || typeof candidate !== "object") return false;
+        const previous = state.progress;
+        const previousCustomization = state.customization;
+        const previousEva = state.evaRuntime;
+        const switchingIdentity = Boolean(accountId && accountId !== localProgressOwnership.accountId);
+        let committed = false;
+        try {
+            const normalized = mergeProgress(defaultProgress(), candidate);
+            const customization = { ...defaultCustomization(), owned: normalizeShopIdArray(normalized.shop?.owned || []),
+                selected: { ...defaultCustomization().selected, ...normalizeShopEquipped(normalized.shop?.equipped || {}) } };
+            // Flush prior queued writes before a new identity can become active.
+            // The previous account and original guest slots remain intact.
+            if (switchingIdentity && (!flushPendingProgressState() || !flushPendingCustomizationState() || !flushPendingEvaState())) return false;
+            if (!localProgressOwnership.replace({ [STORAGE_KEY]: JSON.stringify(normalized),
+                [CUSTOMIZATION_STORAGE_KEY]: JSON.stringify(customization) }, accountId)) {
+                if (!localProgressOwnership.canUse()) noteLocalOwnerChange(true);
+                return false;
+            }
+            committed = true;
+            state.progress = normalized;
+            state.customization = customization;
+            // Never let hydration of the new account mutate/save the former Eva runtime.
+            if (switchingIdentity) state.evaRuntime = null;
+            if (customizationSaveTimer) {
+                if ("cancelIdleCallback" in window) window.cancelIdleCallback(customizationSaveTimer);
+                else window.clearTimeout(customizationSaveTimer);
+                customizationSaveTimer = 0;
+                customizationSaveQueued = false;
+            }
+            invalidateReviewContent();
+            state.reviewSession = null;
+            state.rewardModal = null;
+            state.rewardQueue = [];
+            hydrateProgress();
+            hydrateCustomization();
+            if (switchingIdentity) hydrateEvaState();
+            syncUxSoundSettings();
+            applyTheme();
+            if (!flushPendingProgressState()) throw new Error("local-save-failed");
+            void ensureReviewContentData();
+            renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot: captureViewport() });
+            return true;
+        } catch (error) {
+            console.warn("Account progress could not be applied safely.", error);
+            if (!committed || !switchingIdentity) {
+                // Restore only the current generation, never a new account's slot.
+                state.progress = previous;
+                state.customization = previousCustomization;
+                state.evaRuntime = previousEva;
+                if (committed && localProgressOwnership.canUse()) localProgressOwnership.replace({ [STORAGE_KEY]: JSON.stringify(previous),
+                    [CUSTOMIZATION_STORAGE_KEY]: JSON.stringify(previousCustomization), [EVA_STATE_STORAGE_KEY]: JSON.stringify(previousEva) });
+            }
+            // If marker-last publication succeeded for a new identity, its valid
+            // saved snapshot stays selected; the prior snapshot is still intact.
+            // A failed hydration/sync is reported, not silently rebound/uploaded.
+            if (!localProgressOwnership.canUse()) noteLocalOwnerChange(true);
+            return false;
+        }
+    }
+    async function initializeAccountSync() {
+        if (accountSyncController || !import.meta.env.VITE_ACCOUNT_API_URL) return;
+        const { BrowserAccountSync, safeAccountApiBase } = await import("./services/accountSync");
+        if (accountSyncController) return;
+        const api = safeAccountApiBase(import.meta.env.VITE_ACCOUNT_API_URL || "", import.meta.env.VITE_ACCOUNT_ALLOW_LOCAL_TEST === "1");
+        // Account support is opt-in at deployment; guests never fetch auth or API resources.
+        if (!api) return;
+        accountSyncController = new BrowserAccountSync({ baseUrl: api, allowLoopbackTest: import.meta.env.VITE_ACCOUNT_ALLOW_LOCAL_TEST === "1",
+            providerAllowlist: import.meta.env.VITE_ACCOUNT_PROVIDER_ALLOWLIST,
+            getProgress: () => {
+                if (!canUseAccountProgress()) throw new Error("local-owner-changed");
+                return JSON.parse(JSON.stringify(state.progress));
+            },
+            applyProgress: applyAccountProgress, canApplyProgress: accountSyncSafeRoute,
+            canUseProgress: canUseAccountProgress, claimProgress: (accountId, progress) => applyAccountProgress(progress, accountId),
+            onChange: view => {
+                accountView = view;
+                syncAccountChrome();
+                if (accountModalOpen) renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot: captureViewport() });
+            } });
+        accountView = accountSyncController.getView();
+        syncAccountChrome();
+        if (accountModalOpen) render();
+        const url = new URL(location.href);
+        if (url.searchParams.has("account")) {
+            accountModalOpen = true;
+            const status = url.searchParams.get("account");
+            if (status && status !== "connected") accountUIError = "signin-failed";
+            url.searchParams.delete("account");
+            history.replaceState(null, "", url.pathname + url.search + url.hash);
+            render();
+        }
+        // Bootstrap account discovery does not block the original offline Home.
+        void accountSyncController.initialize();
+    }
+    function accountPreviewInfoEnabled() {
+        return import.meta.env.VITE_ACCOUNT_PREVIEW_INFO === "1";
+    }
+    function syncAccountChrome() {
+        const button = document.querySelector(".header-account-cta");
+        if (!button) return;
+        const enabled = Boolean(import.meta.env.VITE_ACCOUNT_API_URL || accountView?.configured || accountPreviewInfoEnabled());
+        button.hidden = !enabled;
+        if (!enabled) return;
+        const ru = lang() === "ru", signedIn = Boolean(accountView?.account);
+        const first = signedIn ? (ru ? "Аккаунт" : "Account") : import.meta.env.VITE_ACCOUNT_API_URL ? (ru ? "Войти" : "Sign in") : (ru ? "Вход скоро" : "Sign-in soon");
+        const status = localOwnerWarningShown ? "local-owner-changed" : accountView?.status || "guest";
+        const syncLabel = ({offline:ru?"Офлайн":"Offline",error:ru?"Проверить":"Check sync",syncing:ru?"Синхронизация":"Syncing","needs-bind":ru?"Перенести прогресс":"Transfer progress","local-owner-changed":ru?"Нужно обновить":"Reload needed",deferred:ru?"Ожидает":"Pending"}[status] || (ru?"Автосинхронизация":"Auto sync"));
+        button.dataset.accountSyncStatus = status;
+        const second = localOwnerWarningShown ? (ru ? "Нужно обновить" : "Reload needed") : signedIn ? syncLabel : import.meta.env.VITE_ACCOUNT_API_URL ? (ru ? "Создать аккаунт" : "Create account") : (ru ? "Подробнее" : "Learn more");
+        button.querySelector("strong").textContent = first;
+        button.querySelector("small").textContent = second;
+        button.setAttribute("aria-label", first + " / " + second);
+    }
+    function closeAccountModal() {
+        accountModalOpen = false;
+        accountDeleteConfirm = false;
+        accountEmailStep = ""; accountEmailAddress = ""; accountEmailResendAt = 0; accountEmailBusy = false;
+        renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot: captureViewport() });
+        document.querySelector(".header-account-cta")?.focus({preventScroll:true});
+    }
+    function accountProblemCopy(code, ru) {
+        const messages = {
+            "local-owner-changed":["Другая вкладка изменила локальный аккаунт. Экспортируй прогресс этой вкладки и обнови страницу. Синхронизация остановлена.","Another tab changed the local account. Export this tab's progress and reload. Sync is paused."],
+            "account-changed":["Сессия аккаунта изменилась. Проверь новый аккаунт перед переносом данных.","The account session changed. Review the new account before transferring data."],
+            "invalid-email":["Проверь адрес электронной почты.","Check the email address."],
+            "invalid-code":["Код неверный, просрочен или уже использован. Проверь письмо либо запроси новый.","The code is incorrect, expired or already used. Check the email or request another."],
+            "rate-limited":["Слишком много попыток. Попробуй позже.","Too many attempts. Try again later."],
+            "signin-failed": ["Вход не завершён. Попробуй снова.", "Sign-in did not finish. Try again."],
+            "session-ended": ["Сессия истекла. Можешь продолжать локально или войти снова.", "The session ended. Keep learning locally or sign in again."],
+            "network-unavailable": ["Нет связи с сервером. Весь прогресс остаётся на устройстве.", "Cannot reach the server. Your progress stays on this device."],
+            "request-timeout": ["Сервер отвечает долго. Прогресс сохранён локально.", "Server timed out. Your progress is saved locally."],
+            "backup-unavailable": ["Не удалось сохранить резервную копию. Перенос заблокирован.", "Could not save a recovery copy. Transfer is blocked."],
+            "local-save-failed": ["Не удалось записать изменения на устройство. Исходный прогресс сохранён.", "Could not save changes on this device. Original progress is preserved."],
+            "cloud-changed": ["Облако изменилось на другом устройстве. Проверь варианты ещё раз.", "Cloud progress changed on another device. Review your options again."],
+            "return-home-to-bind": ["Сначала вернись на главную, чтобы безопасно перенести прогресс.", "Return Home first to safely transfer progress."],
+            "return-home-to-sync": ["Синхронизация начнётся после возвращения на главную.", "Sync resumes when you return Home."],
+            "cloud-empty": ["Облачная копия отсутствует. Выбери, переносить ли локальный прогресс.", "Cloud copy is empty. Choose whether to transfer local progress."],
+            "progress-too-large": ["Прогресс превышает безопасный размер облачной копии. Он сохранён локально.", "Progress exceeds the cloud copy size limit. It remains saved locally."],
+            "concurrent-update": ["Другие устройства продолжают менять прогресс. Попробуй синхронизацию позже.", "Other devices keep changing progress. Try sync again later."],
+            "merge-conflict": ["Объединить некоторые изменения автоматически нельзя. Обе копии сохранены. Выбери облачную копию или останься локально; резервную копию можно скачать.", "Some changes cannot be merged safely. Both copies are preserved. Use cloud data or stay local; download the recovery copy."],
+            "logout-server-pending": ["Ты вышел локально. Для завершения выхода на сервере нужна сеть.", "Signed out locally. The server sign-out requires a connection."]
+        };
+        return (messages[code] || ["Не удалось выполнить действие. Локальные данные не удалены.", "Action could not finish. Local data was not deleted."])[ru ? 0 : 1];
+    }
+    function accountProgressSummary(progress, ru) {
+        const p = progress || {};
+        const count = Object.values(p.cards || {}).filter(item => item && (item.state && item.state !== "New" || Number(item.reviewCount || 0) > 0)).length;
+        const readings = Object.keys(p.readingExercises || {}).length;
+        return ru ? `${count} карточек кандзи · ${readings} заданий чтения · ${Number(p.xp || 0)} XP` : `${count} kanji cards · ${readings} reading exercises · ${Number(p.xp || 0)} XP`;
+    }
+    function renderAccountEmailForm(ru, demoOnly) {
+        const code = accountEmailStep === "code";
+        const busy = accountEmailBusy;
+        const emailLabel = ru?"Электронная почта":"Email address";
+        const email = escapeAttr(accountEmailAddress);
+        const notice = demoOnly ? (ru?"Только вымышленные адреса @example.test. Реальные письма не отправляются.":"Use synthetic @example.test addresses only. No real email is sent.") : "";
+        const status = code ? (ru?"Если адрес доступен, на него отправлен одноразовый код. Он действует 5 минут.":"If the address is available, a one-time code was sent. It expires in 5 minutes.") : (ru?"Введи адрес электронной почты. Получишь одноразовый код для входа или создания аккаунта без пароля.":"Enter your email address to receive a one-time code for signing in or creating an account without a password.");
+        return `<div class="account-email-panel"><p>${escapeHtml(status)}</p>${notice?`<p class="account-demo-note">${escapeHtml(notice)}</p>`:""}<form data-account-email-form="${code?"account-email-verify":"account-email-send"}" class="account-email-form">
+          <label for="accountEmailAddress">${escapeHtml(emailLabel)}</label><input id="accountEmailAddress" name="email" type="email" autocomplete="email" maxlength="254" value="${email}" required ${code?"readonly":""} ${busy?"disabled":""}>
+          ${code?`<label for="accountEmailCode">${escapeHtml(ru?"Код из письма":"Code from email")}</label><input id="accountEmailCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required ${busy?"disabled":""}>`:""}
+          <button class="btn primary" type="submit" ${busy?"disabled":""}>${escapeHtml(busy?(ru?"Подожди…":"Please wait…"):code?(ru?"Подтвердить код":"Verify code"):(ru?"Получить код":"Send code"))}</button></form>
+          ${code?`<button class="btn ghost" type="button" data-action="account-email-resend" ${busy||Date.now()<accountEmailResendAt?"disabled":""}>${escapeHtml(ru?"Отправить код повторно":"Resend code")}</button>`:""}
+          <button class="btn ghost" type="button" data-action="account-email-back" ${busy?"disabled":""}>${escapeHtml(code?(ru?"Изменить адрес":"Change email"):(ru?"Другие способы входа":"Other sign-in methods"))}</button></div>`;
+    }
+    function focusAccountEmailField() {
+        requestAnimationFrame(() => { document.querySelector(accountEmailStep === "code" ? "#accountEmailCode" : "#accountEmailAddress")?.focus({preventScroll:true}); });
+    }
+    function enableEmailResendLater() {
+        window.setTimeout(() => { const button=document.querySelector('[data-action="account-email-resend"]'); if(button && !accountEmailBusy && Date.now() >= accountEmailResendAt)button.disabled=false; }, Math.max(100,accountEmailResendAt-Date.now())+100);
+    }
+    function renderAccountModal() {
+        if (!accountModalOpen) return "";
+        const ru = lang() === "ru", view = accountView;
+        if (!localProgressOwnership?.canUse()) {
+            return `<div class="account-modal-backdrop ym-hide-content ym-disable-keys" role="presentation"><section class="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-local-owner-title" tabindex="-1"><div class="account-modal-heading"><h2 id="account-local-owner-title">${escapeHtml(ru?"Локальные данные другой вкладки":"Local data changed in another tab")}</h2><button class="icon-btn" type="button" data-action="account-close" aria-label="${ru?"Закрыть":"Close"}">×</button></div><p class="account-warning" role="alert" data-account-status="local-owner-changed">${escapeHtml(accountProblemCopy("local-owner-changed",ru))}</p><div class="account-actions"><button class="btn primary" data-action="account-local-recovery">${escapeHtml(ru?"Скачать резервную копию":"Download recovery copy")}</button><button class="btn ghost" data-action="account-reload">${escapeHtml(ru?"Обновить страницу":"Reload page")}</button></div></section></div>`;
+        }
+        if (!view?.configured) {
+            const configured = Boolean(import.meta.env.VITE_ACCOUNT_API_URL);
+            const title = ru ? "Вход и создание аккаунта" : "Sign in or create an account";
+            const copy = configured
+                ? (accountUIError ? (ru ? "Не удалось подключиться к сервису входа. Прогресс сохранён на устройстве." : "Unable to connect to sign-in. Your progress is saved on this device.") : (ru ? "Проверяем подключение. Ты можешь продолжить обучение без аккаунта." : "Checking the connection. You can continue learning without an account."))
+                : (ru ? "В этой демонстрационной сборке облачный вход ещё не подключён. Google и Яндекс появятся после настройки сервера; GitHub возможен позже. Регистрация паролем пока не поддерживается. Все учебные функции и прогресс доступны гостям." : "Cloud sign-in is not connected in this preview. Google and Yandex will be available after server setup; GitHub is optional. Password registration is not supported yet. All learning features and progress are available to guests.");
+            return `<div class="account-modal-backdrop ym-hide-content ym-disable-keys" role="presentation"><section class="account-modal" role="dialog" aria-modal="true" aria-labelledby="accountTitle" tabindex="-1" data-account-status="${configured?"checking":"unconfigured"}"><div class="account-modal-heading"><h2 id="accountTitle">${escapeHtml(title)}</h2><button class="icon-btn" type="button" data-action="account-close" aria-label="${ru?"Закрыть":"Close"}">×</button></div><p>${escapeHtml(copy)}</p><button class="btn primary" data-action="account-continue-guest">${escapeHtml(ru?"Продолжить гостем":"Continue as a guest")}</button></section></div>`;
+        }
+        const busy = view.status === "checking" || view.status === "syncing";
+        const local = accountProgressSummary(state.progress, ru);
+        const statusText = ({ checking:["Проверяю подключение…","Checking connection…"],guest:["Гостевой режим","Guest mode"],"needs-bind":["Выбери, как перенести прогресс","Choose how to transfer progress"],syncing:["Синхронизирую…","Syncing…"],synced:["Подключено","Connected"],offline:["Офлайн. Прогресс на устройстве.","Offline. Progress stays on this device."],deferred:["Ожидает завершения урока","Waiting for study to finish"],error:["Нужно повторить попытку","Please try again"] }[view.status] || ["Гостевой режим","Guest mode"])[ru?0:1];
+        const problem = accountUIError || view.problem;
+        const privacy = ru ? "В облако отправляются только данные обучения (карточки, уроки, история, XP, достижения, инвентарь). Язык, тема и звук остаются здесь. Вход необязателен. Пароли и токены провайдеров здесь не хранятся. Сеанс защищён HttpOnly cookie." : "Cloud sync sends learning data only (cards, lessons, history, XP, achievements, inventory). Language, theme and sound stay here. Sign-in is optional. No provider passwords or tokens are stored here. The session uses a protected HttpOnly cookie.";
+        const privacyDisclosure = `<details class="account-privacy"><summary>${escapeHtml(ru ? "Какие данные синхронизируются" : "What is synchronized")}</summary><p>${escapeHtml(privacy)}</p><p>${escapeHtml(ru ? "Аккаунт создаётся автоматически после входа. Для идентификации используется ID у выбранного провайдера и отображаемое имя; аккаунты разных провайдеров не объединяются по email. Данные прогресса не передаются в аналитику." : "An account is created automatically after sign-in, using the provider's stable user ID and display name. Different providers are not linked by email. Progress is not sent to analytics.")}</p></details>`;
+        const demoOnly = view.providers.some(provider => provider.id === "test");
+        const providerName = provider => ({google:"Google",yandex:ru?"Яндекс":"Yandex",github:"GitHub",test:ru?"Тестовый аккаунт (локально)":"Test account (local)",email:ru?"код из почты":"email code"}[provider.id] || provider.label);
+        const demoNotice = demoOnly ? `<p class="account-demo-note" role="status">${escapeHtml(ru?"ДЕМО: используется только локальный тестовый аккаунт. Google, Яндекс и GitHub появятся после подключения соответствующих OAuth-сервисов. Здесь не нужны реальные логин, почта или пароль.":"DEMO: only a local test account is available. Google, Yandex and GitHub will appear after their OAuth services are configured. Do not enter real credentials here.")}</p>` : "";
+        let content = "";
+        if (!view.account) {
+            const guestCopy = busy || view.providers.length
+                ? (ru ? "Учись без регистрации. Хочешь открыть тот же прогресс на телефоне и ПК? Войди через один сервис: аккаунт создастся автоматически." : "Learn without an account. Want the same progress on phone and PC? Sign in with one provider: your account is created automatically.")
+                : (ru ? "Вход сейчас недоступен. Ты можешь продолжать обучение гостем: весь прогресс сохраняется на устройстве." : "Sign-in is currently unavailable. Keep learning as a guest: your progress stays on this device.");
+            const emailEnabled = view.providers.some(provider => provider.id === "email");
+            if (accountEmailStep && emailEnabled) {
+                content = renderAccountEmailForm(ru,demoOnly);
+            } else {
+                content = `<p>${escapeHtml(guestCopy)}</p>
+                  ${demoNotice}<div class="account-provider-list">${view.providers.map(provider => provider.id === "email"
+                    ? `<button class="btn primary account-provider" type="button" data-action="account-email-open" ${busy?"disabled":""}>${escapeHtml(ru?"Войти по коду из почты":"Sign in with email code")}</button>`
+                    : `<button class="btn primary account-provider" type="button" data-action="account-login" data-provider="${escapeAttr(provider.id)}" ${busy?"disabled":""}>${escapeHtml(ru ? `Войти через ${providerName(provider)}` : `Sign in with ${providerName(provider)}`)}</button>`).join("")}</div>
+                  ${!busy && !view.providers.length ? `<button class="btn ghost" type="button" data-action="account-retry">${escapeHtml(ru?"Повторить подключение":"Retry connection")}</button>` : ""}`;
+            }
+            content += `<button type="button" class="btn ghost account-continue-guest" data-action="account-continue-guest" ${accountEmailBusy?"disabled":""}>${escapeHtml(ru?"Продолжить как гость":"Continue as guest")}</button>`;
+        } else if (view.pending) {
+            const cloud = view.pending.progress;
+            content = `<strong class="account-identity">${escapeHtml(view.account.name)} · ${escapeHtml(view.account.provider)}</strong>
+              ${view.previousAccount ? `<p class="account-warning">${escapeHtml(ru ? "На устройстве есть прогресс из другого аккаунта. Ничего не отправляю автоматически." : "This device has progress associated with another account. Nothing is transferred automatically.")}</p>` : ""}
+              <div class="account-progress-summary"><b>${escapeHtml(ru?"На устройстве":"On this device")}</b><span>${escapeHtml(local)}</span>${cloud ? `<b>${escapeHtml(ru?"В аккаунте":"In your account")}</b><span>${escapeHtml(accountProgressSummary(cloud,ru))}</span>` : ""}</div>
+              <p>${escapeHtml(ru ? "Подтверди перенос. Перед применением сохраню резервную копию в этом браузере." : "Confirm the transfer. A recovery copy will be saved in this browser before changes.")}</p>
+              <p class="account-consent-note">${escapeHtml(ru ? "Выбирая перенос, ты разрешаешь сохранить учебный прогресс в облачном аккаунте. Это отдельное от входа согласие." : "Choosing a transfer authorizes saving learning progress in your cloud account. This is separate from signing in.")}</p>
+              <div class="account-actions">${cloud ? `<button class="btn primary" data-action="account-bind" data-choice="merge" ${busy?"disabled":""}>${escapeHtml(ru?"Объединить прогресс":"Merge both")}</button><button class="btn ghost" data-action="account-bind" data-choice="cloud" ${busy?"disabled":""}>${escapeHtml(ru?"Взять облачную копию":"Use cloud copy")}</button>` : `<button class="btn primary" data-action="account-bind" data-choice="local" ${busy?"disabled":""}>${escapeHtml(ru?"Перенести этот прогресс":"Upload this progress")}</button>`}<button class="btn ghost" data-action="account-logout" ${busy?"disabled":""}>${escapeHtml(ru?"Остаться гостем":"Stay a guest")}</button></div>`;
+        } else {
+            content = `<strong class="account-identity">${escapeHtml(view.account.name)} · ${escapeHtml(view.account.provider)}</strong><p>${escapeHtml(local)}</p>
+              <p class="account-last-sync">${escapeHtml(view.lastSyncAt ? (ru ? "Последняя синхронизация: " : "Last sync: ") + new Date(view.lastSyncAt).toLocaleString(lang()==="ru"?"ru-RU":"en-US") : (ru?"Прогресс пока локальный":"Progress is local so far"))}</p>
+              <div class="account-actions"><button class="btn primary" data-action="account-sync-now" ${busy?"disabled":""}>${escapeHtml(ru?"Синхронизировать сейчас":"Sync now")}</button><button class="btn ghost" data-action="account-logout" ${busy?"disabled":""}>${escapeHtml(ru?"Выйти":"Sign out")}</button></div>
+              <p class="label">${escapeHtml(ru?"Выход не удаляет прогресс на устройстве.":"Signing out does not delete progress on this device.")}</p><details class="account-privacy"><summary>${escapeHtml(ru?"Управление данными аккаунта":"Account data controls")}</summary><button class="btn ghost" data-action="account-export" ${busy?"disabled":""}>${escapeHtml(ru?"Скачать облачную копию":"Export cloud copy")}</button><button class="btn ghost account-danger" data-action="account-delete" ${busy?"disabled":""}>${escapeHtml(ru?"Удалить облачный аккаунт":"Delete cloud account")}</button></details>`;
+        }
+        const confirmDelete = accountDeleteConfirm && view.account ? `<div class="account-warning" role="alert"><strong>${escapeHtml(ru?"Удалить облачный аккаунт?":"Delete the cloud account?")}</strong><p>${escapeHtml(ru?"Облачные данные будут удалены, а другие устройства выйдут из аккаунта. Локальный прогресс останется. Это действие нельзя отменить из приложения.":"Cloud data will be removed and other devices signed out. Local progress stays. This cannot be undone inside the app.")}</p><div class="account-actions"><button class="btn ghost account-danger" data-action="account-delete-confirm">${escapeHtml(ru?"Да, удалить облачные данные":"Yes, delete cloud data")}</button><button class="btn ghost" data-action="account-delete-cancel">${escapeHtml(ru?"Отмена":"Cancel")}</button></div></div>` : "";
+        return `<div class="account-modal-backdrop ym-hide-content ym-disable-keys" role="presentation"><section class="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-modal-title" tabindex="-1"><div class="account-modal-heading"><h2 id="account-modal-title">${escapeHtml(ru?"Аккаунт Flash Kanji":"Flash Kanji account")}</h2><button class="icon-btn" type="button" data-action="account-close" aria-label="${escapeAttr(ru?"Закрыть":"Close")}">×</button></div><p class="pill account-status" role="status" data-account-status="${escapeAttr(view.status)}">${escapeHtml(statusText)}</p>${problem?`<p class="account-warning" role="alert">${escapeHtml(accountProblemCopy(problem,ru))}</p>`:""}${content}${confirmDelete}${view.hasBackup?`<button class="text-button" type="button" data-action="account-backup">${escapeHtml(ru?"Скачать резервную копию до переноса":"Download recovery copy")}</button>`:""}${localProgressOwnership?.hasRecovery()?`<button class="text-button" type="button" data-action="account-local-recovery">${escapeHtml(ru?"Скачать локальную резервную копию другой вкладки":"Download a local recovery copy from another tab")}</button>`:""}${privacyDisclosure}<a href="/privacy/" class="text-button">${escapeHtml(ru ? "Политика конфиденциальности" : "Privacy policy")}</a></section></div>`;
+    }
+    function saveAccountDownload(value, name) {
+        const file = new Blob([JSON.stringify(value, null, 2)], {type:"application/json"});
+        const href = URL.createObjectURL(file), link = document.createElement("a");
+        link.href = href; link.download = name; document.body.append(link); link.click(); link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+    }
+    async function handleAccountAction(action, target) {
+        if (action === "account-local-recovery") {
+            saveAccountDownload({ currentTab:localRecoverySnapshot(), recoveries:localProgressOwnership?.readRecoveries() || [] }, "FlashKanji-local-recovery.json");
+            return;
+        }
+        if (action === "account-reload") { location.reload(); return; }
+        if (!accountSyncController && !["account-open","account-close","account-continue-guest"].includes(action)) return;
+        accountUIError = "";
+        try {
+            if (action === "account-open") {
+                const settings = document.querySelector("#headerSettings"); if (settings) settings.open = false;
+                accountModalOpen = true;
+                renderStudyUpdate({scrollPolicy:STUDY_SCROLL_POLICY.PRESERVE,viewportSnapshot:captureViewport()});
+                requestAnimationFrame(() => document.querySelector(".account-modal")?.focus({preventScroll:true}));
+                if (!accountSyncController && import.meta.env.VITE_ACCOUNT_API_URL) void initializeAccountSync().catch(() => { accountUIError = "network-unavailable"; if(accountModalOpen)render(); });
+                else if (["offline","error"].includes(accountView?.status) && !accountView?.account) void accountSyncController?.initialize();
+            } else if (["account-close","account-continue-guest"].includes(action)) closeAccountModal();
+            else if (action === "account-retry") await accountSyncController.initialize();
+            else if (action === "account-login") location.assign(accountSyncController.loginUrl(target.dataset.provider));
+            else if (action === "account-email-open") { if(!accountView?.providers?.some(provider=>provider.id==="email"))return; accountEmailStep="email"; render(); focusAccountEmailField(); }
+            else if (action === "account-email-back") { accountEmailStep=accountEmailStep==="code"?"email":""; render(); if(accountEmailStep)focusAccountEmailField(); }
+            else if (action === "account-email-send" || action === "account-email-resend" || action === "account-email-verify") {
+                if (accountEmailBusy) return;
+                const form = target instanceof HTMLFormElement ? target : document.querySelector(".account-email-form");
+                if (action === "account-email-send") accountEmailAddress = String(form?.querySelector('[name="email"]')?.value || "").trim();
+                const code = action === "account-email-verify"?String(form?.querySelector('[name="code"]')?.value||"").trim():"";
+                if (action === "account-email-resend" && Date.now()<accountEmailResendAt) return;
+                accountEmailBusy = true; render();
+                try {
+                    if (action === "account-email-verify") {
+                        await accountSyncController.verifyEmailCode(accountEmailAddress,code);
+                        accountEmailStep=""; accountEmailAddress=""; accountEmailResendAt=0;
+                    } else {
+                        await accountSyncController.requestEmailCode(accountEmailAddress);
+                        accountEmailStep="code"; accountEmailResendAt=Date.now()+60_000;
+                    }
+                } finally { accountEmailBusy=false; if(accountModalOpen)render(); }
+                if(accountEmailStep==="code")enableEmailResendLater(); if(accountEmailStep)focusAccountEmailField();
+            }
+            else if (action === "account-bind") {
+                await accountSyncController.bind(target.dataset.choice);
+                if (accountSyncController.getView().status === "synced") {
+                    closeAccountModal();
+                    toast(lang()==="ru"?"Готово! Продолжай учиться. Синхронизация автоматическая.":"Done! Keep learning. Sync is automatic.");
+                }
+            }
+            else if (action === "account-sync-now") await accountSyncController.syncNow(true);
+            else if (action === "account-logout") { accountDeleteConfirm = false; await accountSyncController.logout(); }
+            else if (action === "account-export") saveAccountDownload(await accountSyncController.exportAccount(), "FlashKanji-cloud-export.json");
+            else if (action === "account-backup") { const backup=await accountSyncController.downloadBackup();if(backup)saveAccountDownload({progress:backup.latest.local, cloudProgress:backup.latest.cloud, recovery:backup},"FlashKanji-recovery-backup.json"); }
+            else if (action === "account-delete") { accountDeleteConfirm = true; render(); }
+            else if (action === "account-delete-cancel") { accountDeleteConfirm = false; render(); }
+            else if (action === "account-delete-confirm" && accountDeleteConfirm) { accountDeleteConfirm = false; await accountSyncController.deleteAccount(); }
+        } catch(error) {
+            accountUIError = error instanceof Error ? error.message : "sync-failed";
+            if(accountModalOpen)render();
+        }
+    }
     function renderGlobalOverlays() {
-        const overlays = `${renderBottomNavMenu()}${renderDetailModal()}${renderRewardModal()}${renderFinalTestModal()}${renderContactModal()}${renderChangelogModal()}${renderPwaInstallHelpModal()}${renderPwaInstallBanner()}${renderNotificationPermissionBanner()}${renderScrollToggleButton()}`;
+        maybeShowPendingChangelog();
+        const overlays = `${renderBottomNavMenu()}${renderDetailModal()}${renderRewardModal()}${renderFinalTestModal()}${renderContactModal()}${renderChangelogModal()}${renderPwaInstallHelpModal()}${renderPwaInstallBanner()}${renderNotificationPermissionBanner()}${renderScrollToggleButton()}${renderAccountModal()}`;
         return overlays ? `<div class="modal-layer">${overlays}</div>` : "";
     }
     function ensureFlashKanjiOnboardingRoot() {
@@ -8214,6 +8634,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         syncHeaderNotificationButton();
         syncHeaderSocialToggleButton();
         syncSidebarChrome();
+        syncAccountChrome();
+        if (accountView?.status === "deferred") window.setTimeout(() => accountSyncController?.retryDeferred(), 0);
     }
     function syncStaticChromeLabels() {
         const ru = lang() === "ru";
@@ -8260,7 +8682,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         setLabel('.icon-btn[data-action="export"]', labels.exportProgress, labels.exportTitle);
         setLabel('.icon-btn[data-action="import"]', labels.importProgress, labels.importTitle);
         setLabel('.sidebar-user-open[data-action="route"][data-route="stats"]', labels.openProfile, labels.profileTitle);
-        const settingLabels = ru ? { settings: "Настройки", theme: "Тема", language: "Язык", sound: "Звук", export: "Экспорт прогресса", import: "Импорт прогресса" } : { settings: "Settings", theme: "Theme", language: "Language", sound: "Sound", export: "Export progress", import: "Import progress" };
+        const settingLabels = ru ? { settings: "Настройки", account: "Аккаунт", theme: "Тема", language: "Язык", sound: "Звук", export: "Экспорт прогресса", import: "Импорт прогресса" } : { settings: "Settings", account: "Account", theme: "Theme", language: "Language", sound: "Sound", export: "Export progress", import: "Import progress" };
+        settingLabels.changelog = ru ? "Что нового" : "What's new";
+        const historyButton = document.querySelector('[data-action="open-changelog"]');
+        if (historyButton) historyButton.textContent = ru ? "История" : "History";
         document.querySelectorAll("[data-setting-label]").forEach(element => { element.textContent = settingLabels[element.dataset.settingLabel] || ""; });
         document.querySelector(".header-settings-panel")?.setAttribute("aria-label", settingLabels.settings);
     }
@@ -22920,9 +23345,14 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const items = Array.isArray(entry.items?.[currentLang]) && entry.items[currentLang].length
             ? entry.items[currentLang]
             : entry.items?.ru || entry.items?.en || [];
-        const intro = currentLang === "ru"
-            ? "Мы обновили учебники и ускорили учебные действия. Это окно появится только один раз для этой версии."
-            : "Textbooks were updated and study actions are faster. This window appears only once for this version.";
+        const intro = modal.history
+            ? (currentLang === "ru" ? "История обновлений" : "Update history")
+            : (currentLang === "ru" ? "Это окно показывается один раз для каждой версии. Все изменения доступны в Настройках." : "This window appears once per version. You can reopen update history in Settings.");
+        const olderEntries = modal.history ? (state.changelog?.entries || []).filter(item => item.version !== entry.version) : [];
+        const history = olderEntries.length ? '<div class="changelog-history">' + olderEntries.map(item => {
+            const changes = item.items?.[currentLang] || item.items?.ru || item.items?.en || [];
+            return '<details><summary>' + escapeHtml(item.version + " · " + (localized(item.title || {}) || "")) + '</summary>' + (item.date ? '<p class="changelog-date">' + escapeHtml(item.date) + '</p>' : '') + '<ul class="changelog-list">' + changes.map(change => '<li>' + escapeHtml(change) + '</li>').join("") + '</ul></details>';
+        }).join("") + '</div>' : "";
         const button = currentLang === "ru" ? "Понятно" : "Got it";
         return `
       <div class="reward-backdrop changelog-backdrop">
@@ -22934,9 +23364,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           <ul class="changelog-list">
             ${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}
           </ul>
-          <p class="changelog-storage-note">${escapeHtml(currentLang === "ru"
-            ? `Статус хранится локально: ${FLASH_KANJI_HAS_VISITED_KEY}, ${CHANGELOG_LAST_SEEN_VERSION_KEY}.`
-            : `Saved locally: ${FLASH_KANJI_HAS_VISITED_KEY}, ${CHANGELOG_LAST_SEEN_VERSION_KEY}.`)}</p>
+          ${history}
           <div class="actions changelog-actions">
             <button class="btn primary" type="button" data-action="close-changelog">${escapeHtml(button)}</button>
           </div>
@@ -23767,11 +24195,15 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (!achievementList().length)
             return 0;
         const silent = Boolean(options.silent);
+        // These two card/history metrics cannot change when an achievement
+        // grants XP or moon fragments. Cache only within this evaluation;
+        // level/coin and all other mutable metrics remain live per milestone.
+        const stableMetrics = new Map();
         let unlockedCount = 0;
         achievementList().forEach((achievement) => {
             if (isAchievementUnlocked(achievement.id))
                 return;
-            if (!achievementMet(achievement))
+            if (!achievementMet(achievement, stableMetrics))
                 return;
             unlockedCount += 1;
             const xp = achievement.rewardXp || 0;
@@ -23798,7 +24230,12 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         });
         return unlockedCount;
     }
-    function achievementMet(achievement) {
+    function achievementMet(achievement, stableMetrics) {
+        const kind = achievement.kind;
+        if (stableMetrics && (kind === "learned" || kind === "reviews")) {
+            if (!stableMetrics.has(kind)) stableMetrics.set(kind, achievementValue(achievement));
+            return stableMetrics.get(kind) >= Number(achievement.target || 1);
+        }
         return achievementValue(achievement) >= Number(achievement.target || 1);
     }
     function achievementValue(achievement) {
@@ -26183,8 +26620,12 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (state.kanaCourseLoading[key])
             return state.kanaCourseLoading[key];
         state.kanaCourseErrors[key] = null;
-        const promise = fetchJson(entry.course_file)
+        const promise = fetchJsonRequired(entry.course_file)
             .then((course) => {
+            if (!Array.isArray(course?.lessons) || !course.lessons.length) {
+                jsonResources.delete(entry.course_file);
+                throw new Error(`Kana course unavailable: ${key}`);
+            }
             state.kanaCourses[key] = course;
             state.kanaCourseLoading[key] = null;
             reviewBacklogCache = null;
@@ -27210,8 +27651,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         try {
             const parsed = JSON.parse(await file.text());
             state.progress = mergeProgress(defaultProgress(), parsed.progress || parsed);
-            reviewContentReady = false;
-            reviewContentPromise = null;
+            invalidateReviewContent();
             state.reviewSession = null;
             hydrateProgress();
             void ensureReviewContentData();
@@ -27243,6 +27683,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             return;
         const settings = state.progress.settings;
         state.progress = defaultProgress();
+        invalidateReviewContent();
         state.progress.settings = settings;
         state.finalTestModal = null;
         state.finalTestBusy = false;

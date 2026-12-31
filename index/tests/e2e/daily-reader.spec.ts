@@ -1,16 +1,17 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test } from "@playwright/test";
 test.use({ serviceWorkers: "block" });
 for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
   test("reader glossary, first-time enrollment, SRS and persistence at " + viewport.width, async ({ page }) => {
     test.setTimeout(90000);
     await page.setViewportSize(viewport);
-    await page.addInitScript((preferred) => {
+    await page.addInitScript(({ value: preferred, changelogVersion }) => {
       localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
       localStorage.setItem("flashKanji.hasVisited", "true");
-      localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+      localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
       if (!localStorage.getItem("flashKanji.progress.v2"))
         localStorage.setItem("flashKanji.progress.v2", JSON.stringify({settings:{language:preferred,languageManuallySelected:true}}));
-    }, viewport.width === 390 ? "ru" : "en");
+    }, { value: viewport.width === 390 ? "ru" : "en", changelogVersion: changelog.currentVersion });
     const getSaved = () => page.evaluate(() => JSON.parse(localStorage.getItem("flashKanji.progress.v2") || "{}"));
     await page.goto("./#home");
     const reader = page.locator(".daily-reader");

@@ -1,3 +1,4 @@
+import changelog from "./helpers/changelog-data";
 import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
@@ -13,14 +14,14 @@ const existing = { state: "Review", dueAt, srsStep: 4, intervalDays: 2, reviewCo
 const kanaId = (slug: string, glyph: string) => `kana:${slug}:${glyph.codePointAt(0)!.toString(16).toUpperCase()}`;
 
 async function seed(page: Page, progress: object) {
-  await page.addInitScript((payload) => {
+  await page.addInitScript(({ value: payload, changelogVersion }) => {
     localStorage.setItem("flashKanjiOnboardingCompleted.v3", "true");
-    localStorage.setItem("flashKanji.changelog.lastSeenVersion", "2026.08.27");
+    localStorage.setItem("flashKanji.changelog.lastSeenVersion", changelogVersion);
     if (!sessionStorage.getItem("srs-regression-seeded")) {
       sessionStorage.setItem("srs-regression-seeded", "true");
       localStorage.setItem("flashKanji.progress.v2", JSON.stringify(payload));
     }
-  }, { settings: { language: "ru", languageManuallySelected: true, sound: false }, ...progress });
+  }, { value: { settings: { language: "ru", languageManuallySelected: true, sound: false }, ...progress }, changelogVersion: changelog.currentVersion });
 }
 async function saved(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem("flashKanji.progress.v2") || "{}"));

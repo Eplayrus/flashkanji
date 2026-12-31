@@ -69,8 +69,18 @@ function toRequest(input) {
   return new Request(new URL(input, self.registration.scope).href, { credentials: "same-origin" });
 }
 
+// CacheStorage is shared by all accounts on this origin. Never intercept
+// account/provider requests or a callback URL containing auth parameters.
+function isPrivateRequestUrl(url) {
+  if (/\/(?:api(?:\/v1)?|__test|oauth2?|auth)(?:\/|$)/i.test(url.pathname)) return true;
+  const sensitive = new Set(["account", "code", "state", "access_token", "id_token", "oauth_token", "token", "session", "error"]);
+  return Array.from(url.searchParams.keys()).some(key => sensitive.has(key.toLowerCase()));
+}
 function isCacheableUrl(url) {
-  return url.protocol === "http:" || url.protocol === "https:";
+  return (url.protocol === "http:" || url.protocol === "https:") && url.origin === self.location.origin && !isPrivateRequestUrl(url);
+}
+function responseIsPrivate(response) {
+  return /(?:^|,)\s*(?:no-store|private)(?:\s*(?:=|,|$))/i.test(response.headers.get("cache-control") || "");
 }
 
 async function trimCache(cacheName, maxEntries) {
@@ -82,9 +92,10 @@ async function trimCache(cacheName, maxEntries) {
 }
 
 async function putInCache(cacheName, request, response, { maxEntries = 0 } = {}) {
-  if (!response || (!response.ok && response.type !== "opaque")) return response;
+  if (!response || !response.ok || response.type === "opaque" || responseIsPrivate(response) || !isCacheableUrl(new URL(request.url))) return response;
+  if (request.headers.has("authorization") || request.cache === "no-store") return response;
   const cache = await caches.open(cacheName);
-  await cache.put(request, response.clone());
+  try { await cache.put(request, response.clone()); } catch { return response; }
   if (maxEntries) await trimCache(cacheName, maxEntries);
   return response;
 }
@@ -197,12 +208,13 @@ function isCompleteAudioResponse(response) {
 }
 
 async function getCompleteScopedAudio(request) {
-  const key = new Request(request.url, { credentials: "same-origin" });
+  // Static audio is public; never attach account cookies to a reusable cache entry.
+  const key = new Request(request.url, { credentials: "omit" });
   let cache = null;
   try {
     cache = await caches.open(AUDIO_CACHE);
     const cached = await cache.match(key);
-    if (cached && isCompleteAudioResponse(cached)) {
+    if (cached && isCompleteAudioResponse(cached) && !responseIsPrivate(cached)) {
       const cachedLength = Number(cached.headers.get("content-length"));
       if (!cachedLength || cachedLength <= SCOPED_AUDIO_MAX_BYTES) return cached;
     }
@@ -222,7 +234,7 @@ async function getCompleteScopedAudio(request) {
     }
     if (!isCompleteAudioResponse(response)) return response;
     const length = Number(response.headers.get("content-length"));
-    if (cache && (!length || length <= SCOPED_AUDIO_MAX_BYTES)) {
+    if (cache && !responseIsPrivate(response) && (!length || length <= SCOPED_AUDIO_MAX_BYTES)) {
       try {
         const body = await response.clone().arrayBuffer();
         if (body.byteLength > 0 && body.byteLength <= SCOPED_AUDIO_MAX_BYTES) {
@@ -284,6 +296,16 @@ self.addEventListener("activate", (event) => {
     await Promise.all(keys
       .filter((key) => isFlashKanjiCache(key) && !CURRENT_CACHES.has(key))
       .map((key) => caches.delete(key)));
+    // Older builds cache-first'ed cross-origin GETs. Remove only private or
+    // foreign entries from surviving Flash Kanji caches; keep public offline assets.
+    await Promise.all(keys.filter(key => CURRENT_CACHES.has(key)).map(async key => {
+      const cache = await caches.open(key);
+      await Promise.all((await cache.keys()).map(async request => {
+        if (!isCacheableUrl(new URL(request.url)) || request.headers.has("authorization")) { await cache.delete(request); return; }
+        const response = await cache.match(request);
+        if (response && responseIsPrivate(response)) await cache.delete(request);
+      }));
+    }));
     await self.clients.claim();
   })());
 });
@@ -291,6 +313,8 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
+  // Auth/private requests bypass every cache, including the scoped audio handler.
+  if (request.headers.has("authorization") || request.cache === "no-store") return;
 
   let url;
   try {
