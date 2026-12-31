@@ -93,7 +93,11 @@
   }
 
   function preloadSounds() {
-    Object.keys(SOUND_FILES).forEach((name) => {
+    // Only warm the most common short UI sound. Other effects are fetched on
+    // first use, so opening the app (especially muted) does not queue 21 MP3s
+    // alongside the learner's critical data and images.
+    if (!settings.enabled || settings.volume <= 0) return;
+    ["button_click"].forEach((name) => {
       const audio = getAudio(name);
       try {
         audio?.load();
@@ -118,6 +122,7 @@
       audio.volume = settings.volume;
       audio.play().catch((error) => {
         if (error?.name !== "NotAllowedError") console.warn(`Cannot play UX sound: ${resolved}`, error);
+        window.FlashKanjiUxToneFallback?.(resolved);
       });
       return true;
     } catch (error) {

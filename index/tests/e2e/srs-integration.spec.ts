@@ -237,6 +237,29 @@ test("Home updates when a stored card becomes due without reload or opening Revi
   await expect(page.locator('[data-tour="home-review"]')).toHaveCount(0);
 });
 
+test("a scheduled settings save cannot cancel an already-crossed review deadline", async ({ page }) => {
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await seed(page, { cards: { "1": { ...existing, dueAt: new Date(now.getTime() + 60_000).toISOString() } } });
+  await page.goto("./#home");
+  await expect(page.locator(".home-shell")).toBeVisible();
+  await expect(page.locator('[data-home-stage="review"] .home-task-item-count')).toHaveText("0");
+  // Sound toggle is a real settings save without a Home render. Fast-forwarding
+  // runs earlier timers at the new wall clock before the due alarm callback.
+  await page.evaluate(() => {
+    window.setTimeout(() => {
+      (document.querySelector('[data-action="sound"]') as HTMLElement).click();
+      document.body.dataset.testSettingsSaveOccurred = "true";
+    }, 1000);
+  });
+  await page.clock.fastForward(61_000);
+  await expect(page.locator("body")).toHaveAttribute("data-test-settings-save-occurred", "true");
+  await expect(page.locator('[data-home-stage="review"] .home-task-item-count')).toHaveText("1");
+  await expect(page.locator('[data-tour="home-review"]')).toBeVisible();
+  await expect(page).toHaveURL(/#home$/);
+  expect((await saved(page)).cards["1"].reviewCount).toBe(existing.reviewCount);
+});
+
 test("cold Review with reading history does not wait for shop, dialogues or dictionary data", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

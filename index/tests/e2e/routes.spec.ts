@@ -442,8 +442,9 @@ test("home and review count zero when saved SRS entries are stale", async ({ pag
 
   await page.goto("./#home");
   await expect(page.locator("#app [data-route-error]")).toHaveCount(0);
-  await expect(page.locator('.home-task-item[data-action="home-review"] .home-task-item-count')).toHaveText("0");
-  await expect(page.locator('.home-hero-actions [data-action="home-review"]')).toHaveCount(0);
+  await expect(page.locator('.home-v2')).toHaveAttribute("data-review-pending", "true");
+  await expect(page.locator('.home-task-item[data-action="home-review"] .home-task-item-count')).toHaveText("—");
+  await expect(page.locator('.home-hero-actions [data-action="home-review"]')).toContainText(/Проверить повторения|Check reviews/i);
 
   await page.goto("./#review");
   await expectRoute(page, "review");
@@ -500,8 +501,9 @@ test("home and review count only valid due cards when stale entries are mixed in
 
   await page.goto("./#home");
   await expect(page.locator("#app [data-route-error]")).toHaveCount(0);
-  await expect(page.locator('.home-task-item[data-action="home-review"] .home-task-item-count')).toHaveText("5");
-  await expect(page.locator('.home-hero-actions [data-action="home-review"]')).toContainText(/Повторить: 5|Review: 5/i);
+  await expect(page.locator('.home-v2')).toHaveAttribute("data-review-pending", "true");
+  await expect(page.locator('.home-task-item[data-action="home-review"] .home-task-item-count')).toHaveText("—");
+  await expect(page.locator('.home-hero-actions [data-action="home-review"]')).toContainText(/Проверить повторения|Check reviews/i);
 
   await page.goto("./#review");
   await expectRoute(page, "review");

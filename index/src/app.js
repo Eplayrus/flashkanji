@@ -88,6 +88,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         n5Meta: "data/jlpt/n5/meta.json",
         n5Lessons: "data/jlpt/n5/lessons.json",
         n5Kanji: "data/jlpt/n5/kanji.json",
+        n5KanjiFallback: "data/jlpt/n5/catalog-fallback.json",
         n5Exercises: "data/jlpt/n5/exercises.json",
         n5FinalTest: "data/jlpt/n5/final-test.json",
         n5Reading: "data/jlpt/n5/reading.json",
@@ -394,6 +395,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     let reviewPoolCardsRenderCache = null;
     let reviewBacklogCache = null;
     let reviewDueTimer = 0;
+    let reviewDueDeadline = Infinity;
+    let reviewDueRefreshQueued = false;
     const jsonResources = createResourceCache();
     const courseResources = createResourceCache();
     let readingExercisesCache = null;
@@ -566,8 +569,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     async function boot() {
         if (await forcePwaCacheResetIfNeeded())
             return;
-        if (await refreshStaleAppCache())
-            return;
+        // A new build must not wait on a network Service Worker update before
+        // rendering local progress. registerServiceWorker() already performs
+        // the normal background update after the usable shell is painted.
+        rememberAppBuild();
         setAppBooting(true);
         if (!app.innerHTML.trim())
             app.innerHTML = renderLoading();
@@ -607,7 +612,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             scheduleIdleTask(() => {
                 void loadBootAncillaryData({ hadPriorVisit }).catch((error) => console.warn("Boot ancillary data failed to load.", error));
             }, { timeout: 1500 });
-            if (state.route === "review" || hasSavedStudyProgress())
+            if (state.route === "review")
                 void ensureReviewContentData();
             loadDeferredEnhancements();
             scheduleDeferredDataLoad({ route: state.route, delay: deferredDataDelayForRoute(state.route) });
@@ -936,8 +941,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }
     function routeNeedsDeferredData(route = state.route) {
-        // The overview and kana courses have their own small memoized loaders.
-        if (route === "textbooks" && !canonicalJlptLevel(state.activeTextbookLevel)) return false;
+        // All textbook views have their own memoized level/kana loaders.
+        if (route === "textbooks") return false;
         return DEFERRED_DATA_ROUTES.has(route);
     }
     function hasSavedStudyProgress() {
@@ -951,6 +956,32 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 const course = state.progress.kanaCourses?.courses?.[slug];
                 return Object.keys(course?.review || {}).length || Object.keys(course?.lessons || {}).length;
             })));
+    }
+    function reviewQueueNeedsContent() {
+        if (reviewContentReady || !state.progress) return false;
+        // Persisted records can contain aliases, orphan IDs, and unviewed exercises.
+        // A raw count of these is not the exact due queue.
+        if (!state.deferredDataLoaded) {
+            const knownIds = new Set(state.cards.map(card => String(card.id)));
+            if (Object.entries(state.progress.cards || {}).some(([id, progress]) =>
+                isReviewProgressDue(progress) && !knownIds.has(id))) return true;
+        }
+        if (LEVEL_ORDER.some(level => {
+            const course = state.progress[`${level.toLowerCase()}Course`];
+            return (Object.keys(course?.completedLessons || {}).length > 0
+                || Object.values(course?.exerciseSrs || {}).some(progress => isReviewProgressDue(progress) && textbookExerciseProgressHasUserActivity(progress)))
+                && !isJlptCourseDataReady(level);
+        })) return true;
+        if (!state.deferredDataLoaded && Object.entries(state.progress.readingExercises || {}).some(([id, progress]) =>
+            !dailyReaderById.has(id) && isReviewProgressDue(progress))) return true;
+        return ["hiragana", "katakana"].some(slug => {
+            const course = state.progress.kanaCourses?.courses?.[slug];
+            return !kanaCourseData(slug) && (Object.values(course?.review || {}).some(progress => isReviewProgressDue(progress))
+                || Object.values(course?.lessons || {}).some(lesson => lesson?.passed));
+        });
+    }
+    function reviewCheckLabel() {
+        return lang() === "ru" ? "Проверить повторения" : "Check reviews";
     }
     async function ensureReviewContentData() {
         if (reviewContentReady) return;
@@ -1215,7 +1246,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             );
         }
         else {
-            entries.push(["finalTest", DATA_URLS.n5FinalTest]);
+            entries.push(["finalTest", DATA_URLS.n5FinalTest], ["reading", DATA_URLS.n5Reading]);
         }
         return entries.filter(([, url]) => Boolean(url));
     }
@@ -1292,6 +1323,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             state.n5Exercises = normalizeN5ExerciseConfig(payloads.exercises);
             if (payloads.finalTest)
                 state.n5FinalTest = normalizeN5FinalTest(payloads.finalTest);
+            if (payloads.reading)
+                state.n5Reading = normalizeN5ReadingCollection(payloads.reading);
         }
         if (canonical === "N4") {
             state.n4Meta = normalizeN4Meta(payloads.meta);
@@ -1482,6 +1515,23 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         });
         return changed;
     }
+    let textbookReadingSourcesPromise = null;
+    function ensureTextbookReadingSources() {
+        if (state.deferredDataLoaded || state.jlptReadingMarkdown) return Promise.resolve();
+        if (!textbookReadingSourcesPromise) textbookReadingSourcesPromise = Promise.all([
+            fetchText(DATA_URLS.jlptReadingMarkdown), fetchJson(DATA_URLS.jlptReadingTranslations)
+        ]).then(([markdown, translations]) => {
+            state.jlptReadingMarkdown = markdown;
+            state.jlptReadingByLevel = parseJlptReadingMarkdown(markdown);
+            state.jlptReadingTranslations = normalizeJlptReadingTranslations(translations);
+            if (!markdown) textbookReadingSourcesPromise = null;
+            reviewBacklogCache = null;
+        }).catch(error => {
+            textbookReadingSourcesPromise = null;
+            throw error;
+        });
+        return textbookReadingSourcesPromise;
+    }
     async function ensureJlptCourseData(level, { renderAfter = true, force = false } = {}) {
         const canonical = canonicalJlptLevel(level);
         if (!canonical)
@@ -1490,10 +1540,16 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             return textbookLessonsForLevel(canonical);
         if (!force && jlptCourseDataPromises.has(canonical))
             return jlptCourseDataPromises.get(canonical);
-        if (force) jlptCourseDataEntries(canonical).forEach(([, url]) => jsonResources.delete(url));
+        if (force) {
+            jlptCourseDataEntries(canonical).forEach(([, url]) => jsonResources.delete(url));
+            if (canonical === "N5") jsonResources.delete(DATA_URLS.n5KanjiFallback);
+        }
         markJlptCourseDataStatus(canonical, "loading");
-        const promise = fetchJsonEntriesRequiredInBatches(jlptCourseDataEntries(canonical), canonical === "N5" ? 4 : 3)
-            .then((payloads) => {
+        const promise = Promise.all([
+            fetchJsonEntriesRequiredInBatches(jlptCourseDataEntries(canonical), canonical === "N5" ? 4 : 3,
+                (key, url) => canonical === "N5" && key === "kanji" ? fetchN5CatalogWithFallback(url) : fetchJsonRequired(url)),
+            ensureTextbookReadingSources()
+        ]).then(([payloads]) => {
             normalizeAndApplyJlptCourseData(canonical, payloads);
             assertJlptCourseDataIntegrity(canonical);
             markJlptCourseDataStatus(canonical, "ready");
@@ -1538,23 +1594,12 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         });
         return n1CourseDataPromise;
     }
-    async function refreshStaleAppCache() {
+    function rememberAppBuild() {
         try {
-            const previous = localStorage.getItem(BUILD_STORAGE_KEY);
             localStorage.setItem(BUILD_STORAGE_KEY, BUILD_VERSION);
-            if (!previous || previous === BUILD_VERSION)
-                return false;
-            if ("serviceWorker" in navigator) {
-                const registrations = await navigator.serviceWorker.getRegistrations();
-                await Promise.all(registrations.map(async (registration) => {
-                    await registration.update().catch(() => null);
-                }));
-            }
-            return false;
         }
         catch (error) {
             console.warn("App cache version check failed.", error);
-            return false;
         }
     }
     /**
@@ -1630,8 +1675,21 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const pairs = await mapInBatches(entries, async ([key, url]) => [key, await fetchJson(url)], batchSize);
         return Object.fromEntries(pairs);
     }
-    async function fetchJsonEntriesRequiredInBatches(entries, batchSize = 3) {
-        const pairs = await mapInBatches(entries, async ([key, url]) => [key, await fetchJsonRequired(url)], batchSize);
+    async function fetchN5CatalogWithFallback(url) {
+        try {
+            return await fetchJsonRequired(url);
+        } catch (primaryError) {
+            // Vite emits a byte-identical copy of the authoritative N5 catalog.
+            // No synthetic cards, changed IDs, or weaker integrity rules are used.
+            try {
+                return await fetchJsonRequired(DATA_URLS.n5KanjiFallback);
+            } catch (fallbackError) {
+                throw new Error(`N5 catalog and fallback unavailable: ${primaryError?.message || primaryError}; ${fallbackError?.message || fallbackError}`);
+            }
+        }
+    }
+    async function fetchJsonEntriesRequiredInBatches(entries, batchSize = 3, fetchEntry = (_key, url) => fetchJsonRequired(url)) {
+        const pairs = await mapInBatches(entries, async ([key, url]) => [key, await fetchEntry(key, url)], batchSize);
         return Object.fromEntries(pairs);
     }
     async function mapInBatches(items, mapper, batchSize = 6) {
@@ -4959,15 +5017,16 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function learningPathReviewNode() {
         const count = getReviewQueueCount();
+        const pending = reviewQueueNeedsContent();
         const labels = learningPathLabels();
         return {
             id: LEARNING_PATH_REVIEW_NODE_ID,
             type: "review",
             level: "SRS",
-            title: { ru: `Повторение: ${count}`, en: `Review: ${count}` },
+            title: pending ? { ru: "Проверить повторения", en: "Check reviews" } : { ru: `Повторение: ${count}`, en: `Review: ${count}` },
             summary: {
-                ru: count > 0 ? "Карточки, которые уже нужно вернуть в память." : "Очередь пуста, можно идти дальше.",
-                en: count > 0 ? "Cards that should return now." : "Queue is empty, move on."
+                ru: pending ? "Открой повторение, чтобы проверить сохранённые карточки." : count > 0 ? "Карточки, которые уже нужно вернуть в память." : "Очередь пуста, можно идти дальше.",
+                en: pending ? "Open review to check saved cards." : count > 0 ? "Cards that should return now." : "Queue is empty, move on."
             },
             durationMinutes: Math.max(2, Math.min(12, count))
         };
@@ -5019,7 +5078,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             }))
             : fallbackN5PathNodes();
         const nodes = [intro];
-        if (getReviewQueueCount() > 0)
+        if (reviewQueueNeedsContent() || getReviewQueueCount() > 0)
             nodes.push(reviewNode);
         return [...nodes, ...lessonNodes, checkpoint];
     }
@@ -5033,7 +5092,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (!node)
             return "locked";
         if (node.id === LEARNING_PATH_REVIEW_NODE_ID)
-            return getReviewQueueCount() > 0 ? "review" : "available";
+            return reviewQueueNeedsContent() || getReviewQueueCount() > 0 ? "review" : "available";
         const learningPath = learningPathProgress();
         if (learningPath.completedNodes?.[node.id])
             return "completed";
@@ -5070,8 +5129,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (session?.nodeId) {
             return { kind: "node", label: learningPathLabels().resume, nodeId: session.nodeId };
         }
-        if (reviewQueue > 0) {
-            return { kind: "review", label: `${learningPathLabels().reviewAction}: ${reviewQueue}`, nodeId: LEARNING_PATH_REVIEW_NODE_ID };
+        if (reviewQueueNeedsContent() || reviewQueue > 0) {
+            return { kind: "review", label: reviewQueueNeedsContent() ? reviewCheckLabel() : `${learningPathLabels().reviewAction}: ${reviewQueue}`, nodeId: LEARNING_PATH_REVIEW_NODE_ID };
         }
         if (dailyDone && nextNode) {
             return { kind: "node", label: learningPathLabels().next, nodeId: nextNode.id };
@@ -5276,7 +5335,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             { label: labels.streak, value: state.progress.streak.current },
             { label: labels.level, value: state.progress.level },
             { label: labels.xp, value: `${levelInfo.current}/${levelInfo.next}` },
-            { label: labels.reviewQueue, value: reviewQueue }
+            { label: labels.reviewQueue, value: reviewQueueNeedsContent() ? "—" : reviewQueue }
         ];
     }
     function renderHomeSummaryStat(item) {
@@ -6018,6 +6077,22 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             playKanaTts(target.dataset.text || "");
         if (action === "kana-download-pdf")
             reachMetricGoal("kana_pdf_download", { course: target.dataset.course || "" });
+        if (action === "retry-textbook-renderer") {
+            const key = String(target.dataset.renderer || "");
+            if (textbookRendererLoaders[key] && isCurrentTextbookRenderer(key)) {
+                void ensureTextbookRenderer(key, { retry: true }).catch(() => {});
+                render();
+            }
+        }
+        if (action === "reload-textbook-renderer") {
+            const key = String(target.dataset.renderer || "");
+            if (isCurrentTextbookRenderer(key) && textbookRendererState(key).error) {
+                // Explicit user recovery for browsers that cache failed module imports.
+                // There is no automatic page reload or deletion of saved learning data.
+                flushPendingPersistentState();
+                location.reload();
+            }
+        }
         if (action === "retry-jlpt-course-data")
             retryJlptCourseData(target.dataset.level || state.activeTextbookLevel || "");
         if (action === "n5-open-lesson")
@@ -8191,7 +8266,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (progressPercent)
             progressPercent.textContent = `${percent}%`;
         if (progressNote)
-            progressNote.textContent = reviewQueue > 0
+            progressNote.textContent = reviewQueueNeedsContent()
+                ? reviewCheckLabel()
+                : reviewQueue > 0
                 ? `${reviewQueue} ${learningPathLabels().reviewQueue} · ${preview.title || learningPathLabels().mapHint}`
                 : `${preview.title || learningPathLabels().mapHint}${preview.summary ? ` · ${preview.summary}` : ""}`;
         if (userAvatar)
@@ -8319,6 +8396,17 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             (!target.dataset.story || target.dataset.story === button.dataset.story));
         match?.focus({ preventScroll: true });
     }
+    function homeMascotThumbnail(path) {
+        const source = String(path || "");
+        return /^assets\/mascots\/(?!home\/).+\.webp$/i.test(source)
+            ? source.replace("assets/mascots/", "assets/mascots/home/") : source;
+    }
+    // During a PWA upgrade or offline launch an original image may already be
+    // cached while its new thumbnail has not been visited. Preserve that image
+    // and only use the normal Eva fallback if both are unavailable.
+    function homeMascotImageFallback(path, fallback = "") {
+        return `data-full-src="${escapeAttr(path)}" data-fallback-src="${escapeAttr(fallback)}" onerror="if(this.dataset.fullSrc){this.src=this.dataset.fullSrc;delete this.dataset.fullSrc}else{this.onerror=null;if(this.dataset.fallbackSrc)this.src=this.dataset.fallbackSrc}"`;
+    }
     function renderHome() {
         if (!state.n5Textbook?.items?.length)
             void ensureLearningPathMapData();
@@ -8328,12 +8416,13 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const ru = lang() === "ru";
         const today = new Date().toDateString();
         const readToday = Object.values(state.progress.dailyReaderCompleted || {}).some(value => new Date(value).toDateString() === today);
-        const nextStep = reviewQueue > 0 ? "review" : !readToday ? "read" : "practice";
+        const reviewPending = reviewQueueNeedsContent();
+        const nextStep = reviewPending || reviewQueue > 0 ? "review" : !readToday ? "read" : "practice";
         const actionAttrs = `data-action="home-lesson" data-level="${escapeAttr(lessonAction.level)}" data-lesson-id="${escapeAttr(lessonAction.lessonId || "")}"`;
         const primaryAttrs = nextStep === "review" ? `data-action="home-review" data-tour="home-review"`
             : nextStep === "read" ? `data-action="daily-reader-open" data-tour="home-lesson" data-home-primary="true"`
             : `${actionAttrs} data-tour="home-lesson"`;
-        const nextLabel = nextStep === "review" ? (ru ? `Повторить: ${reviewQueue}` : `Review: ${reviewQueue}`)
+        const nextLabel = nextStep === "review" ? (reviewPending ? reviewCheckLabel() : ru ? `Повторить: ${reviewQueue}` : `Review: ${reviewQueue}`)
             : nextStep === "read" ? (ru ? "Прочитать короткий текст" : "Read a short story") : (ru ? "Закрепить в учебнике" : "Practice in a lesson");
         const stage = (key, n, title, detail, attrs, status) => `
           <button type="button" class="home-task-item home-daily-step ${nextStep === key ? "is-next" : ""}" data-home-stage="${key}" ${attrs}>
@@ -8345,7 +8434,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const installCopy = pwaInstallCopy();
         const labels = learningPathLabels();
         return `
-      <section class="page home-shell home-v2" data-home-next="${nextStep}" data-home-expanded="${homeReaderOpen || homeToolsOpen || homeFooterOpen}">
+      <section class="page home-shell home-v2" data-home-next="${nextStep}" data-review-pending="${reviewPending}" data-home-expanded="${homeReaderOpen || homeToolsOpen || homeFooterOpen}">
         <article class="home-hero-card home-v2-hero">
           <div class="home-v2-greeting">
             <p class="home-v2-kicker">FLASH KANJI <span>日本語</span></p>
@@ -8356,14 +8445,14 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             </div>
           </div>
           <div class="home-v2-mascots" aria-label="${escapeAttr(ru ? "Ева и Лея" : "Eva and Lea")}">
-            <img class="home-v2-lea" src="assets/mascots/leya_calm.webp" alt="${escapeAttr(ru ? "Лея" : "Lea")}" decoding="async" />
-            <button type="button" class="home-eva-avatar home-v2-eva" data-action="eva-click" data-character="eva" aria-label="${escapeAttr(homeScene.speaker)}"><img src="${escapeAttr(homeScene.sprite)}" alt="${escapeAttr(homeScene.speaker)}" decoding="async" onerror="this.src='assets/mascots/eva_normal.webp'" /></button>
+            <img class="home-v2-lea" src="assets/mascots/home/leya_calm.webp" ${homeMascotImageFallback("assets/mascots/leya_calm.webp")} alt="${escapeAttr(ru ? "Лея" : "Lea")}" decoding="async" />
+            <button type="button" class="home-eva-avatar home-v2-eva" data-action="eva-click" data-character="eva" aria-label="${escapeAttr(homeScene.speaker)}"><img src="${escapeAttr(homeMascotThumbnail(homeScene.sprite))}" ${homeMascotImageFallback(homeScene.sprite, "assets/mascots/eva_normal.webp")} alt="${escapeAttr(homeScene.speaker)}" decoding="async" /></button>
           </div>
         </article>
         <section class="home-v2-plan" aria-labelledby="home-plan-title">
           <div class="home-plan-heading"><h2 id="home-plan-title">${escapeHtml(ru ? "План на сегодня" : "Today's plan")}</h2><span>${escapeHtml(ru ? "3 шага" : "3 steps")}</span></div>
           <div class="home-daily-steps">
-            ${stage("review", "1", ru ? "Повторить" : "Review", ru ? (reviewQueue ? "Карточки уже ждут" : "Очередь SRS пуста") : (reviewQueue ? "Cards are ready" : "SRS queue is clear"), 'data-action="home-review"', String(reviewQueue))}
+            ${stage("review", "1", ru ? "Повторить" : "Review", reviewPending ? (ru ? "Открой очередь SRS для проверки" : "Open SRS to check saved reviews") : ru ? (reviewQueue ? "Карточки уже ждут" : "Очередь SRS пуста") : (reviewQueue ? "Cards are ready" : "SRS queue is clear"), 'data-action="home-review"', reviewPending ? "—" : String(reviewQueue))}
             ${stage("read", "2", ru ? "Прочитать" : "Read", ru ? "Текст с переводом по нажатию" : "Tap words for their meaning", 'data-action="daily-reader-open"', readToday ? (ru ? "Готово" : "Done") : (ru ? "Текст" : "Story"))}
             ${stage("practice", "3", ru ? "Закрепить" : "Practice", ru ? "Уроки и задания" : "Lessons and exercises", `${actionAttrs}${nextStep === "review" ? ' data-tour="home-lesson"' : ''}`, lessonAction.level)}
           </div>
@@ -11674,7 +11763,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             <p>${escapeHtml(labels.mapHint)}</p>
           </div>
           <div class="tag-row">
-            <span class="pill">${escapeHtml(learningPathLabels().reviewQueue)} · ${escapeHtml(getReviewQueueCount())}</span>
+            <span class="pill">${escapeHtml(learningPathLabels().reviewQueue)} · ${escapeHtml(reviewQueueNeedsContent() ? "—" : getReviewQueueCount())}</span>
             <span class="pill">${escapeHtml(learningPathLabels().streak)} · ${escapeHtml(state.progress.streak.current)}</span>
             <span class="pill">${escapeHtml(learningPathLabels().xp)} · ${escapeHtml(levelInfo.current)}</span>
           </div>
@@ -12005,7 +12094,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const items = state.jlptCatalog?.items || [];
         const activeTextbookId = String(state.activeTextbookLevel || "");
         if (isKanaCourseSlug(activeTextbookId)) {
-            return renderKanaCoursePage(activeTextbookId);
+            return renderLazyKanaCourse(activeTextbookId);
         }
         const activeLevel = activeTextbookId.toUpperCase();
         const activeTextbook = activeLevel ? jlptCatalogByLevel(activeLevel) : null;
@@ -12151,11 +12240,308 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
       </section>
     `;
     }
+    // Route-only rendering modules. No import starts until the user opens a textbook.
+    const textbookRendererLoaders = {
+        N4: () => import("./features/textbook-renderers/n4.js").then(module => module.createN4Renderer({
+            buildN4FinalQuestions,
+            buildN4LessonExercises,
+            cardMeaning,
+            displayHiragana,
+            ensureN4CourseProgress,
+            escapeAttr,
+            escapeHtml,
+            evaluateAchievements,
+            exampleTranslation,
+            finalTestQuestionStats,
+            formatDue,
+            getCardProgress,
+            jlptLessonStudySectionId,
+            jlptLessonStudySession,
+            lang,
+            localized,
+            localizedGrammarAnswer,
+            localizedGrammarOptions,
+            markJlptLessonKanjiSeen,
+            markJlptReadingViewed,
+            n4AllCards,
+            n4CardExamples,
+            n4CardHint,
+            n4CardsForLesson,
+            n4Course,
+            n4CurrentLesson,
+            n4ExerciseResult,
+            n4GrammarByPattern,
+            n4Labels,
+            n4LessonById,
+            n4LessonStatus,
+            n4LessonStatusLabel,
+            n4Lessons,
+            n4ProgressSummary,
+            n4ReviewCards,
+            progressWidth,
+            rememberJlptLessonVisit,
+            renderJlptLessonStudyPlayer,
+            renderJlptNextLevelButton,
+            renderJlptReadingBlock,
+            renderKanjiReadingDefinition,
+            renderMascot,
+            renderMetric,
+            renderN4Exercise,
+            saveProgress,
+            seedReadingExerciseSrs,
+            sessionCompletedLessons,
+            state,
+            t,
+        })),
+        N3: () => import("./features/textbook-renderers/n3.js").then(module => module.createN3Renderer({
+            buildN3FinalQuestions,
+            buildN3LessonExercises,
+            cardMeaning,
+            displayHiragana,
+            ensureN3CourseProgress,
+            escapeAttr,
+            escapeHtml,
+            evaluateAchievements,
+            exampleTranslation,
+            finalTestQuestionStats,
+            formatDue,
+            getCardProgress,
+            jlptLessonStudySectionId,
+            jlptLessonStudySession,
+            lang,
+            localized,
+            localizedGrammarAnswer,
+            localizedGrammarOptions,
+            markJlptLessonKanjiSeen,
+            markJlptReadingViewed,
+            n3AllCards,
+            n3CardExamples,
+            n3CardHint,
+            n3CardsForLesson,
+            n3Course,
+            n3CurrentLesson,
+            n3ExerciseResult,
+            n3GrammarByPattern,
+            n3Labels,
+            n3LessonById,
+            n3LessonStatus,
+            n3LessonStatusLabel,
+            n3Lessons,
+            n3ProgressSummary,
+            n3ReviewCards,
+            progressWidth,
+            rememberJlptLessonVisit,
+            renderJlptLessonStudyPlayer,
+            renderJlptNextLevelButton,
+            renderJlptReadingBlock,
+            renderKanjiReadingDefinition,
+            renderMascot,
+            renderMetric,
+            renderN3Exercise,
+            saveProgress,
+            seedReadingExerciseSrs,
+            sessionCompletedLessons,
+            state,
+            t,
+        })),
+        N2: () => import("./features/textbook-renderers/n2.js").then(module => module.createN2Renderer({
+            buildN2FinalQuestions,
+            buildN2LessonExercises,
+            cardMeaning,
+            displayHiragana,
+            ensureN2CourseProgress,
+            escapeAttr,
+            escapeHtml,
+            evaluateAchievements,
+            exampleTranslation,
+            finalTestQuestionStats,
+            formatDue,
+            getCardProgress,
+            jlptLessonStudySectionId,
+            jlptLessonStudySession,
+            lang,
+            localized,
+            localizedGrammarAnswer,
+            localizedGrammarOptions,
+            markJlptLessonKanjiSeen,
+            markJlptReadingViewed,
+            n2AllCards,
+            n2CardExamples,
+            n2CardHint,
+            n2CardsForLesson,
+            n2Course,
+            n2CurrentLesson,
+            n2ExerciseResult,
+            n2GrammarByPattern,
+            n2Labels,
+            n2LessonById,
+            n2LessonStatus,
+            n2LessonStatusLabel,
+            n2Lessons,
+            n2ProgressSummary,
+            n2ReviewCards,
+            progressWidth,
+            rememberJlptLessonVisit,
+            renderJlptLessonStudyPlayer,
+            renderJlptNextLevelButton,
+            renderJlptReadingBlock,
+            renderKanjiReadingDefinition,
+            renderMascot,
+            renderMetric,
+            renderN2Exercise,
+            saveProgress,
+            seedReadingExerciseSrs,
+            sessionCompletedLessons,
+            state,
+            t,
+        })),
+        N1: () => import("./features/textbook-renderers/n1.js").then(module => module.createN1Renderer({
+            buildN1FinalQuestions,
+            buildN1LessonExercises,
+            cardMeaning,
+            displayHiragana,
+            ensureN1CourseProgress,
+            escapeAttr,
+            escapeHtml,
+            evaluateAchievements,
+            exampleTranslation,
+            finalTestQuestionStats,
+            formatDue,
+            getCardProgress,
+            isReviewExerciseActive,
+            jlptLessonStudySectionId,
+            jlptLessonStudySession,
+            lang,
+            localized,
+            localizedGrammarAnswer,
+            localizedGrammarOptions,
+            markJlptLessonKanjiSeen,
+            markJlptReadingViewed,
+            n1AllCards,
+            n1CardExamples,
+            n1CardHint,
+            n1CardsForLesson,
+            n1Course,
+            n1CurrentLesson,
+            n1DomId,
+            n1ExerciseResult,
+            n1GrammarByPattern,
+            n1Labels,
+            n1LessonById,
+            n1LessonStatus,
+            n1LessonStatusLabel,
+            n1Lessons,
+            n1ProgressSummary,
+            n1ReviewCards,
+            orderedTextbookExerciseOptions,
+            progressWidth,
+            rememberJlptLessonVisit,
+            renderJlptLessonStudyPlayer,
+            renderJlptNextLevelButton,
+            renderJlptReadingBlock,
+            renderKanjiReadingDefinition,
+            renderMascot,
+            renderMetric,
+            saveProgress,
+            seedReadingExerciseSrs,
+            sessionCompletedLessons,
+            state,
+            t,
+        })),
+        kana: () => import("./features/textbook-renderers/kana.js").then(module => module.createKanaRenderer({
+            ensureKanaCourseData,
+            escapeAttr,
+            escapeHtml,
+            exampleWord,
+            formatDue,
+            hasFlashKanjiReturningSignals,
+            kanaCardNamespace,
+            kanaCatalogEntry,
+            kanaCourseData,
+            kanaCourseProgress,
+            kanaDisplayBody,
+            kanaExerciseDraftKey,
+            kanaExerciseProgress,
+            kanaExerciseTotal,
+            kanaLabels,
+            kanaLessonCharacterIndex,
+            kanaLessonExampleForCharacter,
+            kanaLessonSummary,
+            kanaProgressRoot,
+            kanaReviewCards,
+            lang,
+            loadBootAncillaryData,
+            migrateCardProgress,
+            normalizeKanaReviewStorage,
+            notFound,
+            parseKanaLessonBody,
+            progressWidth,
+            rememberKanaRoute,
+            render,
+            renderKanaLoadingPage,
+            renderMetric,
+            renderNotFoundPage,
+            renderRouteError,
+            renderShareButton,
+            renderStatePill,
+            srsButtonLabels,
+            state,
+        }))
+    };
+    const textbookRendererStates = new Map();
+    function textbookRendererState(key) {
+        if (!textbookRendererStates.has(key)) textbookRendererStates.set(key, { renderer: null, promise: null, error: null });
+        return textbookRendererStates.get(key);
+    }
+    function isCurrentTextbookRenderer(key) {
+        if (state.route !== "textbooks") return false;
+        const level = String(state.activeTextbookLevel || "");
+        return key === "kana" ? isKanaCourseSlug(level) : canonicalJlptLevel(level) === key;
+    }
+    function ensureTextbookRenderer(key, { retry = false } = {}) {
+        const entry = textbookRendererState(key);
+        if (entry.renderer) return Promise.resolve(entry.renderer);
+        if (entry.promise) return entry.promise;
+        if (entry.error && !retry) return Promise.reject(entry.error);
+        entry.error = null;
+        entry.promise = textbookRendererLoaders[key]().then(renderer => {
+            entry.renderer = renderer;
+            return renderer;
+        }).catch(error => {
+            entry.error = error;
+            throw error;
+        }).finally(() => {
+            entry.promise = null;
+            // Never mount an asynchronously loaded previous route over the current view.
+            if (isCurrentTextbookRenderer(key)) render();
+        });
+        return entry.promise;
+    }
+    function renderTextbookRendererError(key) {
+        const ru = lang() === "ru";
+        return `<section class="page empty-state" data-renderer-error="${escapeAttr(key)}"><h1>${escapeHtml(ru ? "Не удалось загрузить интерфейс учебника" : "Could not load the textbook interface")}</h1><p>${escapeHtml(ru ? "Проверь подключение и повтори попытку. Твой прогресс сохранён." : "Check your connection and try again. Your progress is saved.")}</p><div class="actions"><button class="btn primary" type="button" data-action="retry-textbook-renderer" data-renderer="${escapeAttr(key)}">${escapeHtml(ru ? "Повторить" : "Retry")}</button><button class="btn ghost" type="button" data-action="reload-textbook-renderer" data-renderer="${escapeAttr(key)}">${escapeHtml(ru ? "Обновить страницу" : "Reload page")}</button><button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(ru ? "К учебникам" : "All textbooks")}</button></div></section>`;
+    }
+    function renderLazyKanaCourse(slug) {
+        const renderer = textbookRendererState("kana");
+        if (renderer.renderer) return renderer.renderer.renderCoursePage(slug);
+        if (renderer.error) return renderTextbookRendererError("kana");
+        void ensureTextbookRenderer("kana").catch(() => {});
+        const key = String(slug || "").toLowerCase();
+        const entry = kanaCatalogEntry(key);
+        if (!entry && !state.bootAncillaryLoaded) {
+            void loadBootAncillaryData({ hadPriorVisit: hasFlashKanjiReturningSignals(state.progress) }).catch(() => {});
+        } else if (entry && !kanaCourseData(key) && !state.kanaCourseErrors[key]) {
+            void ensureKanaCourseData(key).then(() => { if (isCurrentTextbookRenderer("kana")) render(); }).catch(() => {});
+        }
+        return renderKanaLoadingPage(entry || { title: key, pdf_url: "" }, kanaLabels());
+    }
     function renderTextbookDetailPage(textbook) {
         const level = String(textbook?.jlpt || "").toUpperCase();
         if (!isTextbookUnlocked(level)) {
             return renderTextbookLockedPage(textbook);
         }
+        const view = level !== "N5" && textbookRendererLoaders[level] ? textbookRendererState(level) : null;
+        if (view && !view.renderer && !view.error) void ensureTextbookRenderer(level).catch(() => {});
         if (LEVEL_ORDER.includes(level) && !isJlptCourseDataReady(level)) {
             if (jlptCourseDataStatus(level) === "error" || jlptCourseDataStatus(level) === "incomplete")
                 return renderTextbookDataErrorPage(textbook, level, state.jlptCourseDataErrors[level]);
@@ -12165,22 +12551,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (String(textbook?.jlpt || "").toUpperCase() === "N5" && state.n5Textbook?.items?.length) {
             return renderN5CoursePage(textbook);
         }
-        if (String(textbook?.jlpt || "").toUpperCase() === "N4" && state.n4Textbook?.items?.length) {
-            return renderN4CoursePage(textbook);
-        }
-        if (String(textbook?.jlpt || "").toUpperCase() === "N3" && state.n3Textbook?.items?.length) {
-            return renderN3CoursePage(textbook);
-        }
-        if (String(textbook?.jlpt || "").toUpperCase() === "N2" && state.n2Textbook?.items?.length) {
-            return renderN2CoursePage(textbook);
-        }
-        if (String(textbook?.jlpt || "").toUpperCase() === "N1") {
-            if (state.n1Textbook?.items?.length)
-                return renderN1CoursePage(textbook);
-            void ensureN1CourseData().catch(() => {});
-            if (n1CourseDataError)
-                return renderRouteError(n1CourseDataError);
-            return renderTextbookDataLoadingPage(textbook, "N1");
+        if (view) {
+            if (view.error) return renderTextbookRendererError(level);
+            if (!view.renderer) return renderTextbookDataLoadingPage(textbook, level);
+            return view.renderer.renderCoursePage(textbook);
         }
         state.activeTextbookLevel = textbook.jlpt;
         state.activeJlptLesson = textbook.jlpt;
@@ -12534,42 +12908,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 selfCheckHint: "Finish the handwriting step after practicing by hand."
             };
     }
-    function renderKanaCoursePage(slug) {
-        const key = String(slug || "").toLowerCase();
-        const entry = kanaCatalogEntry(key);
-        const labels = kanaLabels();
-        if (!entry && !state.bootAncillaryLoaded) {
-            void loadBootAncillaryData({ hadPriorVisit: hasFlashKanjiReturningSignals(state.progress) }).catch((error) => console.warn("Boot ancillary data failed to load.", error));
-            return renderKanaLoadingPage({ title: key, pdf_url: "" }, labels);
-        }
-        if (!entry)
-            return renderRouteError(new Error(labels.noCourse));
-        const course = kanaCourseData(key);
-        if (!course) {
-            void ensureKanaCourseData(key).then(() => render()).catch(() => render());
-            if (state.kanaCourseErrors[key])
-                return renderRouteError(state.kanaCourseErrors[key]);
-            return renderKanaLoadingPage(entry, labels);
-        }
-        const subroute = String(state.activeTextbookSubroute || "").toLowerCase();
-        if (subroute === "reference")
-            return renderKanaReferencePage(course, labels);
-        if (subroute === "sources")
-            return renderKanaSourcesPage(course, labels);
-        if (subroute === "review")
-            return renderKanaReviewPage(course, labels);
-        if (subroute === "final" || subroute === "final-test")
-            return renderKanaFinalPage(course, labels);
-        if (/^practice-\d+$/i.test(subroute)) {
-            const practice = course.reading_practice?.find((item) => item.id === subroute);
-            return practice ? renderKanaPracticePage(course, practice, labels) : renderNotFoundPage(notFound("hash", "entity-not-found", `textbooks/${key}/${subroute}`, ["textbooks", key, subroute]));
-        }
-        if (/^lesson-\d+$/i.test(subroute)) {
-            const lesson = course.lessons?.find((item) => item.id === subroute);
-            return lesson ? renderKanaLessonPage(course, lesson, labels) : renderNotFoundPage(notFound("hash", "entity-not-found", `textbooks/${key}/${subroute}`, ["textbooks", key, subroute]));
-        }
-        return renderKanaOverviewPage(course, labels);
-    }
     function renderKanaLoadingPage(entry, labels) {
         return `
       <section class="page textbooks-page n5-course-page kana-course-page" aria-busy="true">
@@ -12583,147 +12921,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(labels.allTextbooks)}</button>
             <a class="btn ghost" href="${escapeAttr(entry.pdf_url)}" download="${escapeAttr((entry.pdf_url || "").split("/").pop() || "kana.pdf")}" target="_blank" rel="noopener">${escapeHtml(lang()==="en" ? entry.pdf_label_en || "Original PDF (Russian edition)" : labels.downloadPdf)}</a>
           </div>
-        </div>
-      </section>
-    `;
-    }
-    function renderKanaOverviewPage(course, labels) {
-        const progress = kanaCourseProgress(course.slug);
-        const firstLesson = course.lessons?.[0]?.id || "";
-        const currentRoute = progress.currentRoute || firstLesson;
-        rememberKanaRoute(course.slug, currentRoute);
-        const completedLessons = course.lessons.filter((lesson) => kanaLessonSummary(course.slug, lesson).passed).length;
-        return `
-      <section class="page textbooks-page n5-course-page kana-course-page">
-        <div class="section-head n5-course-head">
-          <div>
-            <p class="eyebrow">Flash Kanji · ${escapeHtml(labels.russianCourse)}</p>
-            <h1>${escapeHtml(course.title)} <span lang="ja">${escapeHtml(course.native_title)}</span></h1>
-            <p>${escapeHtml(course.description)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(labels.allTextbooks)}</button>
-            <a class="btn primary" href="#textbooks/${escapeAttr(course.slug)}/${escapeAttr(currentRoute)}">${escapeHtml(progress.currentRoute ? labels.continue : labels.start)}</a>
-            <a class="btn ghost" href="${escapeAttr(course.source.pdf_file)}" download="${escapeAttr((course.source.pdf_file || "").split("/").pop() || `${course.slug}.pdf`)}" target="_blank" rel="noopener" data-action="kana-download-pdf" data-course="${escapeAttr(course.slug)}">${escapeHtml(lang()==="en" ? course.source?.pdf_label_en || "Original PDF (Russian edition)" : labels.downloadPdf)}</a>
-          </div>
-        </div>
-        <article class="jlpt-textbook-hero kana-course-hero">
-          <div class="kana-hero-symbol" aria-hidden="true">${escapeHtml(course.native_title)}</div>
-          <div class="jlpt-textbook-body">
-            <span class="pill">${escapeHtml(labels.russianCourse)}</span>
-            <h2>${escapeHtml(course.title)}</h2>
-            <p>${escapeHtml(kanaDisplayBody(course.reference || {},lang()).slice(0,3).join(" ") || course.description)}</p>
-            <div class="tag-row">
-              <span class="pill">${escapeHtml(course.stats.lesson_count)} ${escapeHtml(labels.lessonsCount)}</span>
-              <span class="pill">${escapeHtml(course.stats.base_character_count)} ${escapeHtml(labels.characters)}</span>
-              <span class="pill">${escapeHtml(course.stats.task_count)} ${escapeHtml(labels.taskCount)}</span>
-            </div>
-          </div>
-        </article>
-        <div class="metric-grid">
-          ${renderMetric(labels.lessons, completedLessons, `${course.lessons.length}`, progressWidth(completedLessons, Math.max(1, course.lessons.length)))}
-          ${renderMetric(labels.practice, course.reading_practice.length, labels.russianCourse, 100)}
-          ${renderMetric(labels.final, progress.finalTest?.score || 0, `${progress.finalTest?.total || 0}`, progressWidth(progress.finalTest?.score || 0, Math.max(1, progress.finalTest?.total || 1)))}
-          ${renderMetric(labels.review, kanaReviewCards(course, "due").length, labels.characters, progressWidth(kanaReviewCards(course, "due").length, Math.max(1, course.base_characters.length)))}
-        </div>
-        <div class="actions kana-course-tabs">
-          <a class="btn ghost" href="#textbooks/${escapeAttr(course.slug)}/reference">${escapeHtml(labels.reference)}</a>
-          <button class="btn ghost" type="button" data-action="route" data-route="review">${escapeHtml(labels.review)}</button>
-          <a class="btn ghost" href="#textbooks/${escapeAttr(course.slug)}/final">${escapeHtml(labels.final)}</a>
-          <a class="btn ghost" href="#textbooks/${escapeAttr(course.slug)}/sources">${escapeHtml(labels.sources)}</a>
-          <button class="btn ghost" type="button" data-action="kana-toggle-romaji">${escapeHtml(kanaProgressRoot().settings.showRomaji ? labels.hideRomaji : labels.showRomaji)}</button>
-        </div>
-        <div class="section-head">
-          <div>
-            <h2>${escapeHtml(labels.lessons)}</h2>
-            <p>${escapeHtml(lang() === "ru" ? "Курсы азбук независимы: хирагана не блокирует катакану и наоборот." : "Kana courses are independent: hiragana does not lock katakana and vice versa.")}</p>
-          </div>
-        </div>
-        <div class="lesson-grid kana-lesson-grid">
-          ${course.lessons.map((lesson) => renderKanaLessonTile(course, lesson, labels)).join("")}
-        </div>
-        <div class="section-head">
-          <div>
-            <h2>${escapeHtml(labels.practice)}</h2>
-            <p>${escapeHtml(lang() === "ru" ? "Пять блоков чтения из PDF без обязательного ромадзи." : "Five PDF reading practice blocks without mandatory romaji.")}</p>
-          </div>
-        </div>
-        <div class="lesson-grid kana-practice-grid">
-          ${course.reading_practice.map((practice) => renderKanaPracticeTile(course, practice, labels)).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderKanaLessonTile(course, lesson, labels) {
-        const summary = kanaLessonSummary(course.slug, lesson);
-        const status = summary.passed ? labels.passed : summary.completed ? labels.notPassed : labels.start;
-        const percent = summary.completed ? Math.round((summary.latestScore / Math.max(1, kanaExerciseTotal(lesson.exercises))) * 100) : 0;
-        return `
-        <article class="lesson-card kana-lesson-card">
-          <div class="lesson-card-main">
-            <span class="pill">#${escapeHtml(lesson.order)}</span>
-            <h3>${escapeHtml(lesson.title)}</h3>
-            <p class="kana-character-row" lang="ja">${lesson.focus_characters.slice(0, 16).map((item) => `<span>${escapeHtml(item.kana)}</span>`).join("")}</p>
-            <div class="progress mini"><span style="width:${progressWidth(percent, 100)}%"></span></div>
-            <p>${escapeHtml(status)} · ${escapeHtml(percent)}%</p>
-          </div>
-          <a class="btn primary" href="#textbooks/${escapeAttr(course.slug)}/${escapeAttr(lesson.id)}">${escapeHtml(summary.completed ? labels.continue : labels.start)}</a>
-        </article>
-      `;
-    }
-    function renderKanaPracticeTile(course, practice, labels) {
-        const progress = kanaCourseProgress(course.slug).practices[practice.id];
-        const total = kanaExerciseTotal(practice.exercises);
-        const score = Number(progress?.latestScore || 0);
-        return `
-        <article class="lesson-card kana-lesson-card">
-          <div class="lesson-card-main">
-            <span class="pill">${escapeHtml(labels.practice)} ${escapeHtml(practice.order)}</span>
-            <h3>${escapeHtml(practice.title)}</h3>
-            <p>${escapeHtml(kanaDisplayBody(practice,lang()).slice(0,2).join(" "))}</p>
-            <div class="progress mini"><span style="width:${progressWidth(score, Math.max(1, total))}%"></span></div>
-          </div>
-          <a class="btn ghost" href="#textbooks/${escapeAttr(course.slug)}/${escapeAttr(practice.id)}">${escapeHtml(labels.practice)}</a>
-        </article>
-      `;
-    }
-    function renderKanaLessonPage(course, lesson, labels) {
-        const courseProgress = kanaCourseProgress(course.slug);
-        rememberKanaRoute(course.slug, lesson.id);
-        const summary = kanaLessonSummary(course.slug, lesson);
-        const total = kanaExerciseTotal(lesson.exercises);
-        const sections = parseKanaLessonBody(lesson);
-        const writingDone = Boolean(courseProgress.writing?.[lesson.id]);
-        return `
-      <section class="page textbooks-page n5-course-page n5-lesson-page kana-course-page kana-lesson-page">
-        <div class="kana-lesson-shell">
-          ${renderKanaLessonHero(course, lesson, labels, sections, summary, total)}
-          ${renderKanaLessonCharacterFlow(course, lesson, labels, sections)}
-          ${renderKanaExplanationSection(sections.explanations, labels)}
-          ${renderKanaExamplesSection(sections.examples, labels)}
-          <section class="kana-lesson-step kana-practice-step" aria-labelledby="kanaPracticeTitle">
-            <div class="kana-step-heading">
-              <span class="pill">05</span>
-              <h2 id="kanaPracticeTitle">${escapeHtml(labels.practiceBlock)}</h2>
-              <p>${escapeHtml(labels.practiceHint)}</p>
-            </div>
-            <div class="kana-practice-stack">
-              ${lesson.exercises.map((exercise) => renderKanaExerciseForm(course.slug, lesson.id, "lesson", exercise, labels)).join("")}
-            </div>
-          </section>
-          <section class="kana-lesson-step kana-self-check-step" aria-labelledby="kanaSelfCheckTitle">
-            <div class="kana-step-heading">
-              <span class="pill">06</span>
-              <h2 id="kanaSelfCheckTitle">${escapeHtml(labels.selfCheck)}</h2>
-              <p>${escapeHtml(labels.selfCheckHint)}</p>
-            </div>
-            <article class="jlpt-section-card kana-writing-card" id="kana-writing-practice">
-              <h3>${escapeHtml(labels.manualWriting)}</h3>
-              <p>${escapeHtml(lesson.writing?.prompt || labels.noAutoWriting)}</p>
-              <p class="muted">${escapeHtml(labels.noAutoWriting)}</p>
-              <button class="btn ${writingDone ? "ghost" : "primary"}" type="button" data-action="kana-writing-done" data-course="${escapeAttr(course.slug)}" data-lesson="${escapeAttr(lesson.id)}">${escapeHtml(writingDone ? labels.writeDone : labels.markWriting)}</button>
-            </article>
-          </section>
         </div>
       </section>
     `;
@@ -12788,36 +12985,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         }
         return { goal, explanations, examples };
     }
-    function renderKanaLessonHero(course, lesson, labels, sections, summary, total) {
-        const score = Number(summary?.latestScore || 0);
-        const percent = progressWidth(score, Math.max(1, total));
-        const goal = sections.goal.length ? sections.goal.join(" ") : kanaDisplayBody(lesson,lang()).slice(0,2).join(" ");
-        return `
-        <article class="kana-lesson-hero-card" aria-labelledby="kanaLessonTitle">
-          <div class="kana-lesson-hero-copy">
-            <p class="eyebrow">Flash Kanji · ${escapeHtml(course.title)} · ${escapeHtml(labels.lesson)} ${escapeHtml(lesson.order || "")}</p>
-            <h1 id="kanaLessonTitle">${escapeHtml(lesson.title)} <span lang="ja">${escapeHtml(course.native_title)}</span></h1>
-            <p>${escapeHtml(goal)}</p>
-            <div class="kana-lesson-progress-row">
-              <span>${escapeHtml(labels.lessonProgress)}: ${escapeHtml(score)}/${escapeHtml(total)}</span>
-              <div class="achievement-progress" aria-hidden="true"><i style="width:${percent}%"></i></div>
-            </div>
-          </div>
-          <div class="kana-lesson-hero-aside" aria-label="${escapeAttr(labels.newSigns)}">
-            <span class="pill">${escapeHtml(labels.newSigns)} · ${escapeHtml(lesson.focus_characters.length)}</span>
-            <div class="kana-hero-signs" lang="ja">
-              ${lesson.focus_characters.map((item) => `<span>${escapeHtml(item.kana)}</span>`).join("")}
-            </div>
-            <div class="actions">
-              <a class="btn ghost" href="#textbooks/${escapeAttr(course.slug)}">${escapeHtml(course.title)}</a>
-              <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(labels.allTextbooks)}</button>
-              <button class="btn ghost" type="button" data-action="kana-toggle-romaji">${escapeHtml(kanaProgressRoot().settings.showRomaji ? labels.hideRomaji : labels.showRomaji)}</button>
-              ${renderShareButton("textbook", { level: course.slug, subroute: lesson.id })}
-            </div>
-          </div>
-        </article>
-      `;
-    }
     function kanaLessonCardKey(slug, lessonId) {
         return `${String(slug || "").toLowerCase()}:${String(lessonId || "")}`;
     }
@@ -12838,338 +13005,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             reading: String(row[1] || ""),
             meaning: String(row[2] || "")
         };
-    }
-    function renderKanaLessonCharacterFlow(course, lesson, labels, sections) {
-        const characters = lesson.focus_characters || [];
-        if (!characters.length)
-            return "";
-        const index = kanaLessonCharacterIndex(course.slug, lesson);
-        const isComplete = index >= characters.length;
-        const current = characters[Math.min(index, characters.length - 1)];
-        const progressLabel = `${Math.min(index + 1, characters.length)} / ${characters.length}`;
-        const percent = progressWidth(Math.min(index, characters.length), Math.max(1, characters.length));
-        if (isComplete) {
-            return `
-        <section class="kana-lesson-step kana-character-flow" data-section="kana-character-study-card" aria-labelledby="kanaCharacterFlowTitle">
-          <div class="kana-step-heading">
-            <span class="pill">01</span>
-            <h2 id="kanaCharacterFlowTitle">${escapeHtml(labels.characterCard)}</h2>
-            <p>${escapeHtml(labels.characterCardHint)}</p>
-          </div>
-          <article class="study-card kana-character-study-card is-complete" data-kana-character-card>
-            <div class="study-topline">
-              <div class="tag-row compact-tags">
-                <span class="pill">${escapeHtml(course.title)}</span>
-                <span class="pill">${escapeHtml(labels.cardProgress)} ${escapeHtml(`${characters.length} / ${characters.length}`)}</span>
-              </div>
-            </div>
-            <h3>${escapeHtml(labels.cardComplete)}</h3>
-            <p>${escapeHtml(labels.cardCompleteHint)}</p>
-            <div class="kana-card-strip" lang="ja" aria-label="${escapeAttr(labels.newSigns)}">
-              ${characters.map((item) => `<span class="is-done">${escapeHtml(item.kana)}</span>`).join("")}
-            </div>
-            <div class="actions">
-              <button class="btn ghost" type="button" data-action="kana-lesson-card-reset" data-course="${escapeAttr(course.slug)}" data-lesson="${escapeAttr(lesson.id)}">${escapeHtml(labels.backToFirstCard)}</button>
-              <a class="btn primary" href="#kanaPracticeTitle">${escapeHtml(labels.practiceBlock)}</a>
-            </div>
-          </article>
-        </section>
-      `;
-        }
-        const review = normalizeKanaReviewStorage(course.slug);
-        const cardId = kanaCardNamespace(course.slug, current.kana);
-        const progress = migrateCardProgress(review[cardId] || null);
-        const example = kanaLessonExampleForCharacter(sections.examples, current.kana);
-        const showRomaji = kanaProgressRoot().settings.showRomaji;
-        const labelsSrs = srsButtonLabels();
-        return `
-        <section class="kana-lesson-step kana-character-flow" data-section="kana-character-study-card" aria-labelledby="kanaCharacterFlowTitle">
-          <div class="kana-step-heading">
-            <span class="pill">01</span>
-            <h2 id="kanaCharacterFlowTitle">${escapeHtml(labels.characterCard)}</h2>
-            <p>${escapeHtml(labels.characterCardHint)}</p>
-          </div>
-          <article class="study-card kana-character-study-card" data-kana-character-card data-kana-card-id="${escapeAttr(cardId)}">
-            <div class="study-topline">
-              <div class="tag-row compact-tags">
-                <span class="pill">${escapeHtml(course.title)}</span>
-                ${renderStatePill(progress.state)}
-                <span class="pill">${escapeHtml(labels.cardProgress)} ${escapeHtml(progressLabel)}</span>
-              </div>
-              <button class="audio-trigger" type="button" data-action="play-kana-tts" data-text="${escapeAttr(current.kana)}" aria-label="${escapeAttr(labels.tts)}">🔊</button>
-            </div>
-            <div class="kanji-focus kana-lesson-focus" lang="ja" aria-label="${escapeAttr(current.kana)}">${escapeHtml(current.kana)}</div>
-            <h3>${escapeHtml(labels.reading)}: ${escapeHtml(showRomaji && current.romaji ? current.romaji : current.kana)}</h3>
-            <p class="label">${escapeHtml(course.title)} · ${escapeHtml(current.strokes ? `${current.strokes} ${labels.strokes.toLowerCase()}` : labels.characters)} · ${escapeHtml(formatDue(progress.dueAt))}</p>
-            <div class="kana-character-details">
-              <div>
-                <span>${escapeHtml(labels.reading)}</span>
-                <strong>${escapeHtml(current.romaji || "—")}</strong>
-              </div>
-              <div>
-                <span>${escapeHtml(labels.strokes)}</span>
-                <strong>${escapeHtml(current.strokes || "—")}</strong>
-              </div>
-              <div>
-                <span>${escapeHtml(labels.strokeOrder)}</span>
-                <a href="#kana-writing-practice">${escapeHtml(labels.manualWriting)}</a>
-              </div>
-            </div>
-            ${example ? `
-              <div class="lesson-player-sentence kana-character-example">
-                <small>${escapeHtml(labels.exampleWord)}</small>
-                <strong lang="ja">${escapeHtml(exampleWord(example))}</strong>
-                <p>${escapeHtml(example.reading)} · ${escapeHtml(example.meaning)}</p>
-              </div>
-            ` : ""}
-            <div class="kana-card-strip" lang="ja" aria-label="${escapeAttr(labels.newSigns)}">
-              ${characters.map((item, itemIndex) => `<span class="${itemIndex < index ? "is-done" : itemIndex === index ? "is-current" : ""}">${escapeHtml(item.kana)}</span>`).join("")}
-            </div>
-            <div class="progress mini" aria-hidden="true"><span style="width:${percent}%"></span></div>
-            <div class="rating-grid srs-binary-grid">
-              <button class="btn danger" type="button" data-action="kana-lesson-card" data-course="${escapeAttr(course.slug)}" data-lesson="${escapeAttr(lesson.id)}" data-kana="${escapeAttr(current.kana)}" data-rating="forgot">${escapeHtml(labelsSrs.forgot)} <small>${escapeHtml(labelsSrs.forgotHint)}</small></button>
-              <button class="btn success" type="button" data-action="kana-lesson-card" data-course="${escapeAttr(course.slug)}" data-lesson="${escapeAttr(lesson.id)}" data-kana="${escapeAttr(current.kana)}" data-rating="remember">${escapeHtml(labelsSrs.remember)} <small>${escapeHtml(labelsSrs.rememberHint)}</small></button>
-            </div>
-          </article>
-        </section>
-      `;
-    }
-    function renderKanaNewSignsSection(lesson, labels) {
-        return `
-        <section class="kana-lesson-step" aria-labelledby="kanaNewSignsTitle">
-          <div class="kana-step-heading">
-            <span class="pill">01</span>
-            <h2 id="kanaNewSignsTitle">${escapeHtml(labels.newSigns)}</h2>
-            <p>${escapeHtml(labels.newSignsHint)}</p>
-          </div>
-          <div class="kana-new-sign-grid">
-            ${lesson.focus_characters.map((item) => `
-              <article class="kana-new-sign-card">
-                <span lang="ja">${escapeHtml(item.kana)}</span>
-                ${kanaProgressRoot().settings.showRomaji && item.romaji ? `<small>${escapeHtml(item.romaji)}</small>` : ""}
-              </article>
-            `).join("")}
-          </div>
-        </section>
-      `;
-    }
-    function renderKanaReadWriteSection(lesson, labels) {
-        return `
-        <section class="kana-lesson-step" aria-labelledby="kanaReadWriteTitle">
-          <div class="kana-step-heading">
-            <span class="pill">02</span>
-            <h2 id="kanaReadWriteTitle">${escapeHtml(labels.readWrite)}</h2>
-            <p>${escapeHtml(labels.readWriteHint)}</p>
-          </div>
-          <div class="kana-readwrite-grid">
-            ${lesson.focus_characters.map((item) => `
-              <article class="kana-readwrite-card">
-                <div>
-                  <span class="kana-readwrite-symbol" lang="ja">${escapeHtml(item.kana)}</span>
-                  <p>${escapeHtml(labels.reading)}: <strong>${escapeHtml(item.romaji || "—")}</strong></p>
-                  <p>${escapeHtml(labels.strokes)}: <strong>${escapeHtml(item.strokes || "—")}</strong></p>
-                </div>
-                <div class="actions">
-                  <button class="btn ghost" type="button" data-action="play-kana-tts" data-text="${escapeAttr(item.kana)}">🔊 ${escapeHtml(labels.tts)}</button>
-                  <a class="btn ghost" href="#kana-writing-practice">${escapeHtml(labels.strokeOrder)}</a>
-                </div>
-              </article>
-            `).join("")}
-          </div>
-        </section>
-      `;
-    }
-    function renderKanaExplanationSection(explanations, labels) {
-        if (!explanations.length)
-            return "";
-        return `
-        <section class="kana-lesson-step" aria-labelledby="kanaExplanationTitle">
-          <div class="kana-step-heading">
-            <span class="pill">03</span>
-            <h2 id="kanaExplanationTitle">${escapeHtml(labels.explanation)}</h2>
-            <p>${escapeHtml(labels.explanationHint)}</p>
-          </div>
-          <div class="kana-explanation-grid">
-            ${explanations.map((section) => `
-              <article class="jlpt-section-card kana-explanation-card">
-                <h3>${escapeHtml(section.title)}</h3>
-                ${section.body.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}
-              </article>
-            `).join("")}
-          </div>
-        </section>
-      `;
-    }
-    function renderKanaExamplesSection(examples, labels) {
-        if (!examples?.rows?.length)
-            return "";
-        const headers = examples.headers.length === 3 ? examples.headers : [labels.example, labels.reading, labels.meaning];
-        return `
-        <section class="kana-lesson-step" aria-labelledby="kanaExamplesTitle">
-          <div class="kana-step-heading">
-            <span class="pill">04</span>
-            <h2 id="kanaExamplesTitle">${escapeHtml(labels.examples)}</h2>
-            <p>${escapeHtml(examples.title || labels.examplesHint)}</p>
-          </div>
-          <div class="kana-examples-table-wrap">
-            <table class="kana-examples-table">
-              <thead>
-                <tr>${headers.map((header) => `<th scope="col">${escapeHtml(header)}</th>`).join("")}</tr>
-              </thead>
-              <tbody>
-                ${examples.rows.map((row) => `
-                  <tr>
-                    ${row.map((cell, index) => `<td data-label="${escapeAttr(headers[index] || "")}"${index === 0 ? ' lang="ja"' : ""}>${escapeHtml(cell)}</td>`).join("")}
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      `;
-    }
-    function renderKanaPracticePage(course, practice, labels) {
-        rememberKanaRoute(course.slug, practice.id);
-        return `
-      <section class="page textbooks-page n5-course-page kana-course-page kana-practice-page">
-        ${renderKanaPageHead(course, practice.title, labels, practice.id)}
-        <article class="jlpt-lesson-hero">
-          <div>
-            <span class="pill">${escapeHtml(labels.practice)} ${escapeHtml(practice.order)}</span>
-            <h2>${escapeHtml(practice.title)}</h2>
-            ${renderKanaBodySections(kanaDisplayBody(practice,lang()))}
-          </div>
-        </article>
-        ${practice.exercises.map((exercise) => renderKanaExerciseForm(course.slug, practice.id, "practice", exercise, labels)).join("")}
-      </section>
-    `;
-    }
-    function renderKanaFinalPage(course, labels) {
-        rememberKanaRoute(course.slug, "final");
-        return `
-      <section class="page textbooks-page n5-course-page n5-final-page kana-course-page kana-final-page">
-        ${renderKanaPageHead(course, labels.final, labels, "final")}
-        <article class="jlpt-lesson-hero">
-          <div>
-            <span class="pill">${escapeHtml(labels.final)}</span>
-            <h2>${escapeHtml(course.final_test.title)}</h2>
-            <p>${escapeHtml(kanaDisplayBody(course.final_test,lang()).slice(0,4).join(" "))}</p>
-          </div>
-        </article>
-        ${(course.final_test.sections || []).map((exercise) => renderKanaExerciseForm(course.slug, "final", "final", exercise, labels)).join("")}
-      </section>
-    `;
-    }
-    function renderKanaReferencePage(course, labels) {
-        return `
-      <section class="page textbooks-page n5-course-page kana-course-page">
-        ${renderKanaPageHead(course, labels.reference, labels, "reference")}
-        <article class="jlpt-section-card">
-          <h2>${escapeHtml(course.reference.title)}</h2>
-          ${renderKanaBodySections(kanaDisplayBody(course.reference,lang()))}
-        </article>
-        <div class="kana-table-grid">
-          ${course.base_characters.map((item) => renderKanaCharacterButton(item)).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderKanaSourcesPage(course, labels) {
-        return `
-      <section class="page textbooks-page n5-course-page kana-course-page">
-        ${renderKanaPageHead(course, labels.sources, labels, "sources")}
-        <article class="jlpt-section-card">
-          <h2>${escapeHtml(labels.sourcePdf)}</h2>
-          <p>SHA-256: <code>${escapeHtml(course.source.sha256)}</code></p>
-          <p>${escapeHtml(course.source.publisher)} · ${escapeHtml(course.source.revision)} · ${escapeHtml(course.source.site)}</p>
-          <a class="btn primary" href="${escapeAttr(course.source.pdf_file)}" download="${escapeAttr((course.source.pdf_file || "").split("/").pop() || `${course.slug}.pdf`)}" target="_blank" rel="noopener">${escapeHtml(lang()==="en" ? course.source?.pdf_label_en || "Original PDF (Russian edition)" : labels.downloadPdf)}</a>
-        </article>
-        <article class="jlpt-section-card">
-          <h2>${escapeHtml(labels.sources)}</h2>
-          <ul>${(course.sources || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
-        </article>
-      </section>
-    `;
-    }
-    function renderKanaReviewPage(course, labels) {
-        return `
-      <section class="page textbooks-page n5-course-page kana-course-page kana-review-page">
-        ${renderKanaPageHead(course, labels.review, labels, "review")}
-        <article class="empty-state kana-review-entry">
-          <span class="kanji-char" lang="ja">${escapeHtml(course.native_title)}</span>
-          <h2>${escapeHtml(lang() === "ru" ? "Повторение теперь общее" : "Review is unified now")}</h2>
-          <p>${escapeHtml(lang() === "ru"
-            ? "Хирагана, катакана и кандзи идут через один экран SRS Flash Kanji: одна карточка за раз, общие кнопки «Не помню» и «Помню», раздельная статистика по ID."
-            : "Hiragana, katakana and kanji now use the same Flash Kanji SRS screen: one card at a time, shared Forgot/Remember actions, independent card IDs.")}</p>
-          <div class="actions">
-            <button class="btn primary" type="button" data-action="route" data-route="review">${escapeHtml(labels.review)}</button>
-            <a class="btn ghost" href="#textbooks/${escapeAttr(course.slug)}">${escapeHtml(course.title)}</a>
-          </div>
-        </article>
-      </section>
-    `;
-    }
-    function renderKanaPageHead(course, title, labels, subroute) {
-        return `
-        <div class="section-head n5-course-head">
-          <div>
-            <p class="eyebrow">Flash Kanji · ${escapeHtml(course.title)}</p>
-            <h1>${escapeHtml(title)} <span lang="ja">${escapeHtml(course.native_title)}</span></h1>
-          </div>
-          <div class="actions">
-            <a class="btn ghost" href="#textbooks/${escapeAttr(course.slug)}">${escapeHtml(course.title)}</a>
-            <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(labels.allTextbooks)}</button>
-            <button class="btn ghost" type="button" data-action="kana-toggle-romaji">${escapeHtml(kanaProgressRoot().settings.showRomaji ? labels.hideRomaji : labels.showRomaji)}</button>
-            ${renderShareButton("textbook", { level: course.slug, subroute })}
-          </div>
-        </div>
-      `;
-    }
-    function renderKanaBodySections(lines = []) {
-        const chunks = [];
-        for (const line of lines.slice(0, 40)) {
-            if (/^(Цель раздела|Знаки урока|Произношение|Типичная ошибка|Слова|Пример|Модельные|Набор|Три служебных|Одна мора|Пауза|Гласный|Средняя точка)/i.test(line)) {
-                chunks.push(`<h3>${escapeHtml(line)}</h3>`);
-            }
-            else {
-                chunks.push(`<p>${escapeHtml(line)}</p>`);
-            }
-        }
-        return chunks.join("");
-    }
-    function renderKanaCharacterButton(item) {
-        return `
-        <button class="kana-char-chip" type="button" data-action="play-kana-tts" data-text="${escapeAttr(item.kana)}">
-          <span lang="ja">${escapeHtml(item.kana)}</span>
-          ${kanaProgressRoot().settings.showRomaji && item.romaji ? `<small>${escapeHtml(item.romaji)}</small>` : ""}
-        </button>
-      `;
-    }
-    function renderKanaExerciseForm(courseSlug, ownerId, ownerType, exercise, labels) {
-        const result = kanaExerciseProgress(courseSlug, ownerId, ownerType, exercise.id);
-        const draft = state.kanaExerciseDrafts[kanaExerciseDraftKey(courseSlug, ownerId, ownerType, exercise.id)] || {};
-        return `
-        <form class="jlpt-section-card kana-exercise-card" data-kana-exercise-form data-course="${escapeAttr(courseSlug)}" data-owner="${escapeAttr(ownerId)}" data-owner-type="${escapeAttr(ownerType)}" data-exercise="${escapeAttr(exercise.id)}">
-          <h3>${escapeHtml(exercise.label)}</h3>
-          <p>${escapeHtml(exercise.instruction || "")}</p>
-          <div class="kana-exercise-items">
-            ${exercise.items.map((item) => renderKanaExerciseItem(item, result, labels, draft)).join("")}
-          </div>
-          ${result?.completed ? `<p class="exercise-feedback ${result.passed ? "is-correct" : "is-wrong"}" aria-live="polite">${escapeHtml(labels.score)}: ${escapeHtml(result.score)}/${escapeHtml(result.total)} · ${escapeHtml(result.passed ? labels.passed : labels.notPassed)}</p>` : ""}
-          <button class="btn primary" type="button" data-action="kana-submit-exercise">${escapeHtml(labels.check)}</button>
-        </form>
-      `;
-    }
-    function renderKanaExerciseItem(item, result, labels, draft = {}) {
-        const value = Object.prototype.hasOwnProperty.call(draft, item.number) ? draft[item.number] : (result?.answers?.[item.number] || "");
-        const checked = result?.completed ? result.correct?.[item.number] : null;
-        return `
-        <label class="kana-answer-row ${checked === true ? "is-correct" : checked === false ? "is-wrong" : ""}">
-          <span>${escapeHtml(item.number)}. ${escapeHtml(item.prompt)}</span>
-          <input type="text" name="kana-${escapeAttr(item.number)}" value="${escapeAttr(value)}" autocomplete="off" inputmode="text" />
-          ${checked === null ? "" : `<small>${escapeHtml(checked ? labels.correct : `${labels.wrong}: ${item.solution || item.accepted_answers?.[0] || ""}`)}</small>`}
-        </label>
-      `;
     }
     function kanaExerciseTotal(exercises = []) {
         return (exercises || []).reduce((sum, exercise) => sum + (exercise.items || []).length, 0);
@@ -15888,320 +15723,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function n5DomId(id) {
         return `n5-input-${String(id || "").replace(/[^a-z0-9_-]+/gi, "-")}`;
     }
-    function renderN4CoursePage(textbook) {
-        state.activeTextbookLevel = "N4";
-        state.activeJlptLesson = "N4";
-        const course = ensureN4CourseProgress();
-        if (!course.opened) {
-            course.opened = true;
-            evaluateAchievements({ silent: true });
-            saveProgress();
-        }
-        const subroute = String(state.activeTextbookSubroute || "");
-        if (subroute === "final-test" || subroute === "final")
-            return renderN4FinalTestPage(textbook);
-        if (subroute === "review")
-            return renderN4ReviewPage(textbook);
-        if (subroute === "kanji")
-            return renderN4KanjiListPage(textbook);
-        if (subroute === "grammar")
-            return renderN4GrammarPage(textbook);
-        if (subroute === "reading")
-            return renderN4ReadingPage(textbook);
-        if (subroute === "listening")
-            return renderN4ListeningPage(textbook);
-        const lesson = n4LessonById(subroute);
-        if (lesson) {
-            n4Course().currentLessonId = lesson.id;
-            rememberJlptLessonVisit("N4", lesson.id, "n4_lesson_page");
-            markJlptLessonKanjiSeen("N4", lesson, "n4_lesson_page");
-            return renderN4LessonPage(textbook, lesson);
-        }
-        return renderN4OverviewPage(textbook);
-    }
-    function renderN4OverviewPage(textbook) {
-        const progress = n4ProgressSummary();
-        const labels = n4Labels();
-        const lessons = n4Lessons();
-        const current = n4CurrentLesson();
-        const meta = state.n4Meta || {};
-        const principle = localized(meta.principle || {});
-        return `
-      <section class="page textbooks-page n5-course-page n4-course-page">
-        <div class="section-head n5-course-head">
-          <div>
-            <p class="eyebrow">JLPT N4 · Flash Kanji</p>
-            <h1>${escapeHtml(labels.title)}</h1>
-            <p>${escapeHtml(localized(meta.description || textbook.description || {}))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(labels.allTextbooks)}</button>
-            <a class="btn ghost" href="${escapeAttr(meta.pdfUrl || textbook.pdfUrl || textbook.pdfFile || "")}" download="flashkanji_N4_textbook_flashkanji_space.pdf" target="_blank" rel="noopener">${escapeHtml(labels.pdf)}</a>
-          </div>
-        </div>
-
-        <article class="n5-hero n4-hero">
-          <div class="n5-hero-copy">
-            <span class="pill">170 ${escapeHtml(labels.kanji)} · 48 ${escapeHtml(labels.grammar)}</span>
-            <h2>${escapeHtml(labels.courseMap)}</h2>
-            <p>${escapeHtml(principle)}</p>
-            <div class="textbook-actions">
-            <a class="btn primary" href="#textbooks/N4/${escapeAttr(current?.id || "n4-lesson-1")}" data-action="n4-open-lesson" data-id="${escapeAttr(current?.id || "n4-lesson-1")}">${escapeHtml(labels.continue)}</a>
-              <button class="btn" type="button" data-action="n4-review" data-mode="due">${escapeHtml(labels.review)}</button>
-              <button class="btn ghost" type="button" data-action="n4-kanji">${escapeHtml(labels.openKanji)}</button>
-              <button class="btn ghost" type="button" data-action="n4-grammar">${escapeHtml(labels.grammarN4)}</button>
-              <button class="btn ghost" type="button" data-action="n4-reading">${escapeHtml(labels.readingN4)}</button>
-              <button class="btn ghost" type="button" data-action="n4-final">${escapeHtml(labels.finalTest)}</button>
-            </div>
-          </div>
-          ${renderMascot("eva", "happy", "lessonComplete", "n5-hero-mascot")}
-        </article>
-
-        <div class="metric-grid">
-          ${renderMetric(labels.studiedKanji, `${progress.studied}/${progress.total}`, labels.kanji, progressWidth(progress.studied, progress.total))}
-          ${renderMetric(labels.completedLessons, `${progress.completedLessons}/${lessons.length}`, labels.lessons, progressWidth(progress.completedLessons, lessons.length))}
-          ${renderMetric(labels.completedGrammar, `${progress.completedGrammar}/${state.n4Meta?.grammarCount || state.n4Grammar.length}`, labels.grammar, progressWidth(progress.completedGrammar, state.n4Meta?.grammarCount || state.n4Grammar.length))}
-          ${renderMetric(labels.reviews, progress.reviews, labels.srs, progressWidth(progress.reviews, Math.max(progress.total, 1)))}
-        </div>
-
-        <section class="n5-panel n4-bridge">
-          <div>
-            <h2>${escapeHtml(labels.n5Bridge)}</h2>
-            <p>${escapeHtml(labels.n5BridgeText)}</p>
-          </div>
-          <div class="n4-bridge-grid">
-            ${((lang() === "en" && meta.n5BridgeEn?.length ? meta.n5BridgeEn : meta.n5Bridge) || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
-          </div>
-          <div class="textbook-actions">
-            <a class="btn ghost" href="#textbooks/N5">${escapeHtml(labels.reviewN5Base)}</a>
-          </div>
-        </section>
-
-        <section class="n5-panel">
-          <div>
-            <h2>${escapeHtml(labels.lessonsTitle)}</h2>
-            <p>${escapeHtml(labels.lessonsDescription)}</p>
-          </div>
-          <div class="n5-lesson-grid">
-            ${lessons.map((lesson) => renderN4LessonTile(lesson)).join("")}
-          </div>
-        </section>
-
-        <section class="n5-panel n5-review-plan">
-          <div>
-            <h2>${escapeHtml(labels.reviewPlan)}</h2>
-            <p>${escapeHtml(localized((state.n4Textbook?.textbook || {}).recommendedCycle || meta.recommendedCycle || {}))}</p>
-          </div>
-          <div class="n5-plan-row">
-            ${(meta.reviewPlan || []).map((item) => `<span class="pill">${escapeHtml(labels.day)} ${escapeHtml(item.day)} · ${escapeHtml(localized(item.label || {}))}</span>`).join("")}
-          </div>
-        </section>
-
-        ${renderJlptReadingBlock("N4")}
-      </section>
-    `;
-    }
-    function renderN4LessonTile(lesson) {
-        const status = n4LessonStatus(lesson.id);
-        const labels = n4Labels();
-        let learned = lesson.kanji.filter((kanji) => n4Course().studiedKanji[kanji]).length;
-        if (status === "completed") {
-            learned = lesson.kanji.length;
-        }
-        return `
-      <a class="n5-lesson-tile ${status}" href="#textbooks/N4/${escapeAttr(lesson.id)}" data-action="n4-open-lesson" data-id="${escapeAttr(lesson.id)}">
-        <span class="pill">${escapeHtml(labels.lesson)} ${lesson.order}</span>
-        <h3>${escapeHtml(localized(lesson.title))}</h3>
-        <p>${escapeHtml(localized(lesson.goal))}</p>
-        <div class="n5-kanji-strip n4-kanji-strip">${lesson.kanji.map((kanji) => `<b>${escapeHtml(kanji)}</b>`).join("")}</div>
-        <div class="achievement-progress" aria-label="${escapeAttr(`${learned}/${lesson.kanji.length}`)}"><i style="width:${progressWidth(learned, lesson.kanji.length)}%"></i></div>
-        <small>${escapeHtml(learned)}/${escapeHtml(lesson.kanji.length)} · ${escapeHtml(n4LessonStatusLabel(status))}</small>
-      </a>
-    `;
-    }
-    function renderN4LessonPage(textbook, lesson) {
-        const labels = n4Labels();
-        const cards = n4CardsForLesson(lesson);
-        const exercises = buildN4LessonExercises(lesson);
-        const status = n4LessonStatus(lesson.id);
-        const study = jlptLessonStudySession("N4", lesson, cards);
-        let complete = status === "completed";
-        // Local session isLessonCompleted (never resets in this page load). Combined with persisted for lock.
-        const n4SessKey = `n4:${lesson.id}`;
-        if (sessionCompletedLessons.has(n4SessKey))
-            complete = true;
-        const isLessonCompleted = complete; // explicit name per requirements. If true => button must be disabled + no complete calls possible.
-        const correct = exercises.filter((exercise) => n4ExerciseResult(exercise.id)?.correct).length;
-        const allExercisesCorrect = exercises.length > 0 && correct === exercises.length;
-        const studiedCount = cards.filter((card) => n4Course().studiedKanji[card.kanji]).length;
-        const totalKanji = lesson.kanji.length;
-        const allKanjiStudied = studiedCount >= totalKanji;
-        const readyToComplete = !complete && allExercisesCorrect && allKanjiStudied;
-        const difficult = lesson.kanji.filter((kanji) => n4Course().difficultKanji[kanji]).join(" · ");
-        const nextLesson = n4Lessons().find((item) => item.order === lesson.order + 1);
-        const playerId = jlptLessonStudySectionId("N4", lesson.id, "player");
-        const testId = jlptLessonStudySectionId("N4", lesson.id, "test");
-        return `
-      <section class="page textbooks-page n5-course-page n4-course-page n5-lesson-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N4 · ${escapeHtml(labels.lesson)} ${lesson.order}/17</p>
-            <h1>${escapeHtml(localized(lesson.title))}</h1>
-            <p>${escapeHtml(localized(lesson.goal))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n4-overview">${escapeHtml(labels.backToN4)}</button>
-            <button class="btn" type="button" data-action="n4-review" data-mode="difficult">${escapeHtml(labels.difficult)}</button>
-            <button class="btn ghost" type="button" data-action="n4-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-
-        <article class="n5-lesson-summary">
-          <div>
-            <span class="pill">${escapeHtml(localized(lesson.theme))}</span>
-            <h2>${escapeHtml(labels.lessonChain)}</h2>
-            <p>${escapeHtml(labels.lessonChainText)}</p>
-            <div class="tag-row">
-              <span class="pill">${escapeHtml(labels.duration)}: ${escapeHtml(lesson.durationMinutes || 30)} ${escapeHtml(labels.minutes)}</span>
-              ${lesson.grammarFocus.map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
-            </div>
-          </div>
-          <div class="mini-stat-row">
-            ${renderMetric(labels.studiedKanji, `${Math.min(study.answeredCount, lesson.kanji.length)}/${lesson.kanji.length}`, labels.kanji, progressWidth(study.answeredCount, lesson.kanji.length))}
-            ${renderMetric(labels.exercises, `${correct}/${exercises.length}`, labels.correct, progressWidth(correct, exercises.length))}
-          </div>
-        </article>
-
-        ${renderJlptLessonStudyPlayer("N4", lesson, cards, labels, {
-            playerId,
-            answerAction: "jlpt-lesson-answer",
-            examples: (card) => n4CardExamples(card),
-            sentence: (card) => renderN4CardSentence(card, lesson)
-        })}
-
-        ${renderN4LessonGrammar(lesson)}
-
-        <section class="n5-panel">
-          <div>
-            <h2>${escapeHtml(labels.sentences)}</h2>
-            <p>${escapeHtml(labels.sentencesText)}</p>
-          </div>
-          <div class="n5-sentence-list">
-            ${lesson.sentences.map((sentence) => `
-              <article>
-                <strong>${escapeHtml(sentence.jp)}</strong>
-                <span>${escapeHtml(displayHiragana(sentence.reading || ""))}</span>
-                <small>${escapeHtml(localized({ ru: sentence.ru, en: sentence.en }))}</small>
-              </article>
-            `).join("")}
-          </div>
-        </section>
-
-        <section class="n5-panel" id="${escapeAttr(testId)}">
-          <div>
-            <h2>${escapeHtml(labels.exercises)}</h2>
-            <p>${escapeHtml(labels.exercisesText)}</p>
-          </div>
-          <div class="n5-exercise-list">
-            ${exercises.map((exercise) => renderN4Exercise(exercise)).join("")}
-          </div>
-        </section>
-
-        <section class="n5-result-panel ${complete ? "is-complete" : ""}">
-          <div>
-            <h2>${escapeHtml(complete ? labels.lessonComplete : labels.lessonResult)}</h2>
-            <p>${escapeHtml(complete ? labels.lessonCompleteText : labels.lessonResultText)}</p>
-            <div class="tag-row">
-              <span class="pill">${escapeHtml(labels.studiedKanji)}: ${cards.filter((card) => n4Course().studiedKanji[card.kanji]).length}/${lesson.kanji.length}</span>
-              <span class="pill">${escapeHtml(labels.correct)}: ${correct}/${exercises.length}</span>
-              <span class="pill">${escapeHtml(labels.difficult)}: ${escapeHtml(difficult || labels.none)}</span>
-            </div>
-            ${!complete && !readyToComplete ? `<p class="n5-feedback">${escapeHtml(lang() === "ru" ? "Завершите все кандзи и упражнения урока." : "Complete all kanji and exercises in the lesson.")}</p>` : ""}
-          </div>
-          <div class="actions">
-            <button class="btn primary" type="button" data-action="n4-complete-lesson" data-id="${escapeAttr(lesson.id)}" ${(isLessonCompleted || !readyToComplete) ? 'disabled' : ''}>${escapeHtml(isLessonCompleted ? (lang() === "ru" ? "Урок завершён" : "Lesson completed") : labels.completeLesson)}</button>
-            <button class="btn" type="button" data-action="n4-review" data-mode="difficult">${escapeHtml(labels.repeatMistakes)}</button>
-            ${nextLesson ? `<a class="btn ghost" href="#textbooks/N4/${escapeAttr(nextLesson.id)}" data-action="n4-open-lesson" data-id="${escapeAttr(nextLesson.id)}">${escapeHtml(labels.nextLesson)}</a>` : `<button class="btn ghost" type="button" data-action="n4-final">${escapeHtml(labels.finalTest)}</button>`}
-          </div>
-        </section>
-      </section>
-    `;
-    }
-    function renderN4KanjiStudyCard(card, lesson, index) {
-        const labels = n4Labels();
-        const progress = getCardProgress(card.id);
-        const examples = n4CardExamples(card);
-        const hint = n4CardHint(card, examples[0]);
-        const written = Boolean(n4Course().writingPractice[card.kanji]);
-        const difficult = Boolean(n4Course().difficultKanji[card.kanji]);
-        return `
-      <article class="n5-kanji-card ${difficult ? "is-difficult" : ""}">
-        <div class="n5-kanji-topline">
-          <span class="pill">${escapeHtml(labels.step)} ${index + 1}</span>
-          <span class="pill">${escapeHtml(progress.state)}</span>
-        </div>
-        <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-        <h3>${escapeHtml(cardMeaning(card))}</h3>
-        <dl class="n5-readings">
-          ${renderKanjiReadingDefinition(card, "onyomi", labels.onyomi, card.onyomi)}
-          ${renderKanjiReadingDefinition(card, "kunyomi", labels.kunyomi, card.kunyomi || card.hiragana)}
-        </dl>
-        <div class="n5-word-list">
-          ${examples.map((example) => `
-            <p><b>${escapeHtml(example.word || card.kanji)}</b><span>${escapeHtml(displayHiragana(example.reading || ""))} · ${escapeHtml(exampleTranslation(example))}</span></p>
-          `).join("")}
-        </div>
-        <p class="n5-hint">${escapeHtml(hint)}</p>
-        ${renderN4CardSentence(card, lesson)}
-        <div class="textbook-actions">
-          <button class="btn primary" type="button" data-action="n4-srs" data-id="${escapeAttr(card.id)}" data-rating="good" data-source="lesson">${escapeHtml(labels.addToSrs)}</button>
-          <button class="btn success" type="button" data-action="n4-srs" data-id="${escapeAttr(card.id)}" data-rating="easy">${escapeHtml(labels.know)}</button>
-          <button class="btn warning" type="button" data-action="n4-srs" data-id="${escapeAttr(card.id)}" data-rating="again" data-source="lesson">${escapeHtml(labels.hard)}</button>
-          <button class="btn ghost" type="button" data-action="n4-writing-done" data-id="${escapeAttr(card.id)}">${escapeHtml(written ? labels.written : labels.markWritten)}</button>
-        </div>
-      </article>
-    `;
-    }
-    function renderN4CardSentence(card, lesson) {
-        const sentence = lesson.sentences.find((item) => item.jp.includes(card.kanji)) || lesson.sentences[0];
-        if (!sentence)
-            return "";
-        const grammar = (lesson.grammarFocus || []).find((item) => sentence.jp.includes(String(item).replace(/[“~〜].*/, ""))) || lesson.grammarFocus?.[0] || "";
-        return `
-      <div class="n5-card-sentence">
-        <strong>${escapeHtml(sentence.jp)}</strong>
-        <span>${escapeHtml(displayHiragana(sentence.reading || ""))}</span>
-        <small>${escapeHtml(localized({ ru: sentence.ru, en: sentence.en }))}</small>
-        ${grammar ? `<small>${escapeHtml(n4Labels().grammar)}: ${escapeHtml(grammar)}</small>` : ""}
-      </div>
-    `;
-    }
-    function renderN4LessonGrammar(lesson) {
-        const labels = n4Labels();
-        const grammarItems = (lesson.grammarFocus || []).map((pattern) => n4GrammarByPattern(pattern)).filter(Boolean).slice(0, 3);
-        if (!grammarItems.length)
-            return "";
-        return `
-      <section class="n5-panel n4-grammar-panel">
-        <div>
-          <h2>${escapeHtml(labels.miniGrammar)}</h2>
-          <p>${escapeHtml(labels.miniGrammarText)}</p>
-        </div>
-        <div class="n4-section-grid">
-          ${grammarItems.map((item) => `
-            <article class="n4-grammar-card">
-              <span class="pill">${escapeHtml(item.pattern)}</span>
-              <h3>${escapeHtml(localized(item.title))}</h3>
-              <p>${escapeHtml(localized(item.explanation))}</p>
-              ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
-              ${item.examples?.[0] ? `<div class="n5-card-sentence"><strong>${escapeHtml(item.examples[0].jp)}</strong><span>${escapeHtml(item.examples[0].reading || "")}</span><small>${escapeHtml(localized({ ru: item.examples[0].ru, en: item.examples[0].en }))}</small></div>` : ""}
-              <button class="btn ghost" type="button" data-action="n4-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(localizedGrammarAnswer(item))}">${escapeHtml(n4Course().completedGrammar[item.id] ? labels.completed : labels.markGrammar)}</button>
-            </article>
-          `).join("")}
-        </div>
-      </section>
-    `;
-    }
     function renderN4Exercise(exercise) {
         const labels = n4Labels();
         const result = n4ExerciseResult(exercise.id);
@@ -16244,285 +15765,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             ? labels.correctAnswer
             : `${labels.wrongAnswer}: ${exercise.answerLabel || exercise.answer}`;
         return `<p class="n5-feedback">${escapeHtml(text)}</p>`;
-    }
-    function renderN4ReviewPage(textbook) {
-        const labels = n4Labels();
-        const mode = n4Course().activeReviewMode || "due";
-        const cards = n4ReviewCards(mode);
-        return `
-      <section class="page textbooks-page n5-course-page n4-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N4 · ${escapeHtml(t("review"))}</p>
-            <h1>${escapeHtml(labels.reviewTitle)}</h1>
-            <p>${escapeHtml(labels.reviewDescription)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n4-overview">${escapeHtml(labels.backToN4)}</button>
-            <button class="btn ghost" type="button" data-action="n4-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-        <div class="jlpt-filter-bar" role="tablist" aria-label="N4 review modes">
-          ${(state.n4Exercises?.reviewModes || []).map((item) => `
-            <button class="btn ${mode === item.id ? "primary" : "ghost"}" type="button" data-action="n4-review" data-mode="${escapeAttr(item.id)}">${escapeHtml(localized(item.title))}</button>
-          `).join("")}
-        </div>
-        <div class="n5-kanji-grid">
-          ${cards.map((card, index) => renderN4ReviewCard(card, index)).join("") || `<article class="empty-state"><h3>${escapeHtml(labels.noReviewCards)}</h3></article>`}
-        </div>
-      </section>
-    `;
-    }
-    function renderN4ReviewCard(card, index) {
-        const labels = n4Labels();
-        const progress = getCardProgress(card.id);
-        return `
-      <article class="n5-kanji-card n5-review-card">
-        <div class="n5-kanji-topline">
-          <span class="pill">${index + 1}</span>
-          <span class="pill">${escapeHtml(progress.state)} · ${escapeHtml(formatDue(progress.dueAt))}</span>
-        </div>
-        <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-        <h3>${escapeHtml(cardMeaning(card))}</h3>
-        <p>${escapeHtml(n4CardExamples(card)[0]?.word || card.hiragana || "")} · ${escapeHtml(n4CardExamples(card)[0]?.reading || card.romaji || "")}</p>
-        <div class="textbook-actions">
-          <button class="btn success" type="button" data-action="n4-srs" data-id="${escapeAttr(card.id)}" data-rating="easy">${escapeHtml(labels.know)}</button>
-          <button class="btn warning" type="button" data-action="n4-srs" data-id="${escapeAttr(card.id)}" data-rating="again">${escapeHtml(labels.hard)}</button>
-        </div>
-      </article>
-    `;
-    }
-    function renderN4KanjiListPage(textbook) {
-        const labels = n4Labels();
-        const cards = n4AllCards();
-        return `
-      <section class="page textbooks-page n5-course-page n4-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N4 · 170</p>
-            <h1>${escapeHtml(labels.kanjiListTitle)}</h1>
-            <p>${escapeHtml(labels.kanjiListText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n4-overview">${escapeHtml(labels.backToN4)}</button>
-            <button class="btn" type="button" data-action="n4-review" data-mode="all">${escapeHtml(labels.reviewAll)}</button>
-          </div>
-        </div>
-        <div class="n5-kanji-grid n4-kanji-catalog">
-          ${cards.map((card, index) => `
-            <article class="n5-kanji-card">
-              <div class="n5-kanji-topline"><span class="pill">${index + 1}/170</span><span class="pill">${escapeHtml(getCardProgress(card.id).state)}</span></div>
-              <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-              <h3>${escapeHtml(cardMeaning(card))}</h3>
-              <p>${escapeHtml(n4CardExamples(card)[0]?.word || "")} · ${escapeHtml(n4CardExamples(card)[0]?.reading || "")}</p>
-              <div class="textbook-actions">
-                <button class="btn primary" type="button" data-action="n4-srs" data-id="${escapeAttr(card.id)}" data-rating="good">${escapeHtml(labels.addToSrs)}</button>
-              </div>
-            </article>
-          `).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN4GrammarPage(textbook) {
-        const labels = n4Labels();
-        return `
-      <section class="page textbooks-page n5-course-page n4-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N4 · Grammar</p>
-            <h1>${escapeHtml(labels.grammarTitle)}</h1>
-            <p>${escapeHtml(labels.grammarText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n4-overview">${escapeHtml(labels.backToN4)}</button>
-            <button class="btn ghost" type="button" data-action="n4-reading">${escapeHtml(labels.readingN4)}</button>
-          </div>
-        </div>
-        <div class="metric-grid">
-          ${renderMetric(labels.completedGrammar, `${Object.keys(n4Course().completedGrammar || {}).length}/${state.n4Grammar.length}`, labels.grammar, progressWidth(Object.keys(n4Course().completedGrammar || {}).length, state.n4Grammar.length))}
-          ${renderMetric(labels.questions, state.n4Grammar.length, labels.grammar, 100)}
-        </div>
-        <div class="n4-section-grid">
-          ${state.n4Grammar.map((item) => {
-            const result = n4Course().grammarResults?.[item.id];
-            return `
-              <article class="n4-grammar-card ${result ? (result.correct ? "is-correct" : "is-wrong") : ""}">
-                <span class="pill">${escapeHtml(item.order)} · ${escapeHtml(item.pattern)}</span>
-                <h3>${escapeHtml(localized(item.title))}</h3>
-                <p>${escapeHtml(localized(item.explanation))}</p>
-                ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
-                ${(item.examples || []).slice(0, 2).map((example) => `<div class="n5-card-sentence"><strong>${escapeHtml(example.jp)}</strong><span>${escapeHtml(displayHiragana(example.reading || ""))}</span><small>${escapeHtml(localized({ ru: example.ru, en: example.en }))}</small></div>`).join("")}
-                ${item.question ? `<h4>${escapeHtml(localized(item.question))}</h4>` : ""}
-                <div class="n5-option-grid">
-                  ${(localizedGrammarOptions(item).length ? localizedGrammarOptions(item) : [localizedGrammarAnswer(item)]).map((option) => `
-                    <button class="btn ${result?.selected === option ? (result.correct ? "success" : "warning") : "ghost"}" type="button" data-action="n4-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(option)}">${escapeHtml(option)}</button>
-                  `).join("")}
-                </div>
-                ${result ? `<p class="n5-feedback">${escapeHtml(result.correct ? labels.correctAnswer : `${labels.wrongAnswer}: ${localizedGrammarAnswer(item)}`)}</p>` : ""}
-              </article>
-            `;
-        }).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN4ReadingPage(textbook) {
-        const labels = n4Labels();
-        const viewedChanged = markJlptReadingViewed("N4", "n4_reading_page");
-        const seededChanged = seedReadingExerciseSrs("N4");
-        if (viewedChanged || seededChanged)
-            saveProgress();
-        return `
-      <section class="page textbooks-page n5-course-page n4-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N4 · Reading</p>
-            <h1>${escapeHtml(labels.readingTitle)}</h1>
-            <p>${escapeHtml(labels.readingText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n4-overview">${escapeHtml(labels.backToN4)}</button>
-            <button class="btn ghost" type="button" data-action="n4-listening">${escapeHtml(labels.listeningN4)}</button>
-          </div>
-        </div>
-        <div class="n4-section-grid">
-          ${state.n4Reading.map((item) => renderN4ReadingCard(item, "reading")).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN4ListeningPage(textbook) {
-        const labels = n4Labels();
-        return `
-      <section class="page textbooks-page n5-course-page n4-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N4 · Listening</p>
-            <h1>${escapeHtml(labels.listeningTitle)}</h1>
-            <p>${escapeHtml(labels.listeningText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n4-overview">${escapeHtml(labels.backToN4)}</button>
-            <button class="btn ghost" type="button" data-action="n4-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-        <div class="n4-section-grid">
-          ${state.n4Listening.map((item) => renderN4ReadingCard(item, "listening")).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN4ReadingCard(item, mode) {
-        const labels = n4Labels();
-        const completed = mode === "reading" ? n4Course().completedReading[item.id] : n4Course().completedListening[item.id];
-        const answerStore = mode === "reading" ? n4Course().readingAnswers : n4Course().listeningAnswers;
-        const action = mode === "reading" ? "n4-reading-complete" : "n4-listening-complete";
-        return `
-      <article class="n4-reading-card ${completed ? "is-correct" : ""}">
-        <span class="pill">${escapeHtml(localized(item.title))}</span>
-        ${Array.isArray(item.dialogue) ? `<div class="n5-sentence-list">${item.dialogue.map((line) => `<article><strong>${escapeHtml(line)}</strong></article>`).join("")}</div>` : `<p class="n4-jp-text">${escapeHtml(item.jp || "")}</p>`}
-        ${localized({ru:item.ru,en:item.en}) ? `<p>${escapeHtml(localized({ru:item.ru,en:item.en}))}</p>` : ""}
-        ${(item.questions || []).map((question, index) => {
-            const key = `${item.id}:${index}`;
-            const result = answerStore?.[key];
-            const options = Array.isArray(question.options) ? question.options : [];
-            return `
-            <div class="n4-question-block">
-              <h3>${escapeHtml(localized(question.prompt || item.question || {}))}</h3>
-              <div class="n5-option-grid">
-                ${options.map((option) => `<button class="btn ${result?.selected === option.value ? (result.correct ? "success" : "warning") : "ghost"}" type="button" data-action="${escapeAttr(action)}" data-id="${escapeAttr(item.id)}" data-question="${escapeAttr(index)}" data-value="${escapeAttr(option.value)}">${escapeHtml(localized(option.label || option))}</button>`).join("")}
-              </div>
-              ${result ? `<p class="n5-feedback">${escapeHtml(result.correct ? labels.correctAnswer : labels.wrongAnswer)}</p>` : ""}
-            </div>
-          `;
-        }).join("")}
-      </article>
-    `;
-    }
-    function renderN4FinalTestPage(textbook) {
-        const labels = n4Labels();
-        const config = state.n4FinalTest || {};
-        const questions = buildN4FinalQuestions();
-        const test = n4Course().finalTest;
-        const stats = finalTestQuestionStats(test, questions);
-        const answered = stats.answered;
-        const ready = stats.ready;
-        // AGGRESSIVE FIX for final test result display bug (same as N5):
-        // Always ensure percent is calculated from score / totalQuestions if available.
-        // This forces the value into the state and guarantees the "Результат" block shows e.g. "100%" instead of "—".
-        if (test && typeof test.score === 'number' && test.score > 0 && test.totalQuestions > 0) {
-            const calc = Math.round((test.score / test.totalQuestions) * 100);
-            if (!test.percent || test.percent === 0 || test.percent !== calc) {
-                test.percent = calc;
-            }
-            if (!test.completedAt) {
-                test.completedAt = new Date().toISOString();
-            }
-            saveProgress();
-        }
-        const completed = Boolean(test.completedAt) || (typeof test.percent === "number" && test.percent > 0) || (typeof test.score === "number" && test.score > 0);
-        const displayPercent = (typeof test.percent === "number" && test.percent > 0) ? test.percent : (Number(test.score || 0) && test.totalQuestions ? Math.round((test.score / test.totalQuestions) * 100) : 0);
-        return `
-      <section class="page textbooks-page n5-course-page n4-course-page n5-final-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N4 · Final</p>
-            <h1>${escapeHtml(localized(config.title || {}))}</h1>
-            <p>${escapeHtml(localized(config.description || {}))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n4-overview">${escapeHtml(labels.backToN4)}</button>
-            <button class="btn" type="button" data-action="n4-final-reset">${escapeHtml(labels.resetTest)}</button>
-          </div>
-        </div>
-
-        <div class="metric-grid">
-          ${renderMetric(labels.questions, `${answered}/${questions.length}`, labels.finalTest, progressWidth(answered, questions.length))}
-          ${renderMetric(labels.score, completed || displayPercent > 0 ? `${displayPercent}%` : "—", `${config.passingPercent || 80}%`, completed || displayPercent > 0 ? displayPercent : 0)}
-          ${renderMetric(labels.mistakes, completed ? (test.mistakes || []).length : 0, labels.difficult, completed ? progressWidth((test.mistakes || []).length, questions.length) : 0)}
-        </div>
-
-        ${completed ? `
-          <section class="n5-result-panel ${test.passed ? "is-complete" : ""}">
-            <div>
-              <h2>${escapeHtml(test.passed ? labels.finalPassed : labels.finalNeedsReview)}</h2>
-              <p>${escapeHtml(test.passed ? labels.finalPassedText : labels.finalNeedsReviewText)}</p>
-            </div>
-            <button class="btn primary" type="button" data-action="n4-review" data-mode="difficult">${escapeHtml(labels.repeatMistakes)}</button>
-            ${renderJlptNextLevelButton("N4", "btn primary")}
-          </section>
-        ` : ""}
-
-        <div class="n5-exercise-list">
-          ${questions.map((question, index) => renderN4FinalQuestion(question, index)).join("")}
-        </div>
-        ${ready ? "" : `<p class="n5-feedback">${escapeHtml(lang() === "ru" ? "Ответь на все вопросы перед завершением теста." : "Answer all questions before finishing the test.")}</p>`}
-        <div class="n5-final-actions">
-          <button class="btn primary" type="button" data-action="n4-final-submit" ${(state.finalTestBusy || completed) ? "disabled" : ""}>${escapeHtml(completed ? (lang() === "ru" ? "Тест завершён" : "Test completed") : labels.submitFinal)}</button>
-          ${renderJlptNextLevelButton("N4", "btn ghost")}
-          <button class="btn ghost" type="button" data-action="n4-review" data-mode="all">${escapeHtml(labels.reviewAll)}</button>
-        </div>
-      </section>
-    `;
-    }
-    function renderN4FinalQuestion(question, index) {
-        const answer = n4Course().finalTest.answers?.[question.id];
-        const complete = Boolean(n4Course().finalTest.completedAt);
-        return `
-      <article class="n5-exercise-card ${complete ? (answer === question.answer ? "is-correct" : "is-wrong") : ""}">
-        <span class="pill">${index + 1} · ${escapeHtml(question.type)}</span>
-        <h3>${escapeHtml(question.prompt)}</h3>
-        <div class="n5-option-grid">
-          ${question.options.map((option) => {
-            const selectedOption = answer === option.value;
-            const answerOption = complete && option.value === question.answer;
-            return `<button class="btn ${answerOption ? "success" : selectedOption ? "primary" : "ghost"}" type="button" data-action="n4-final-answer" data-id="${escapeAttr(question.id)}" data-value="${escapeAttr(option.value)}">${escapeHtml(option.label)}</button>`;
-        }).join("")}
-        </div>
-        ${complete && answer !== question.answer ? `<p class="n5-feedback">${escapeHtml(n4Labels().wrongAnswer)}: ${escapeHtml(question.answerLabel)}</p>` : ""}
-      </article>
-    `;
     }
     function n4Labels() {
         return lang() === "ru"
@@ -17564,348 +16806,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function n4DomId(id) {
         return `n4-input-${String(id || "").replace(/[^a-z0-9_-]+/gi, "-")}`;
     }
-    function renderN3CoursePage(textbook) {
-        state.activeTextbookLevel = "N3";
-        state.activeJlptLesson = "N3";
-        const course = ensureN3CourseProgress();
-        if (!course.opened) {
-            course.opened = true;
-            evaluateAchievements({ silent: true });
-            saveProgress();
-        }
-        const subroute = String(state.activeTextbookSubroute || "");
-        if (subroute === "final-test" || subroute === "final")
-            return renderN3FinalTestPage(textbook);
-        if (subroute === "review")
-            return renderN3ReviewPage(textbook);
-        if (subroute === "kanji")
-            return renderN3KanjiListPage(textbook);
-        if (subroute === "grammar")
-            return renderN3GrammarPage(textbook);
-        if (subroute === "reading")
-            return renderN3ReadingPage(textbook);
-        if (subroute === "listening")
-            return renderN3ListeningPage(textbook);
-        const lesson = n3LessonById(subroute);
-        if (lesson) {
-            n3Course().currentLessonId = lesson.id;
-            rememberJlptLessonVisit("N3", lesson.id, "n3_lesson_page");
-            markJlptLessonKanjiSeen("N3", lesson, "n3_lesson_page");
-            return renderN3LessonPage(textbook, lesson);
-        }
-        return renderN3OverviewPage(textbook);
-    }
-    function renderN3OverviewPage(textbook) {
-        const progress = n3ProgressSummary();
-        const labels = n3Labels();
-        const lessons = n3Lessons();
-        const current = n3CurrentLesson();
-        const meta = state.n3Meta || {};
-        const principle = localized(meta.principle || {});
-        return `
-      <section class="page textbooks-page n5-course-page n3-course-page">
-        <div class="section-head n5-course-head">
-          <div>
-            <p class="eyebrow">JLPT N3 · Flash Kanji</p>
-            <h1>${escapeHtml(labels.title)}</h1>
-            <p>${escapeHtml(localized(meta.description || textbook.description || {}))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(labels.allTextbooks)}</button>
-            <a class="btn ghost" href="${escapeAttr(meta.pdfUrl || textbook.pdfUrl || textbook.pdfFile || "")}" download="flashkanji_N3_textbook_flashkanji_space.pdf" target="_blank" rel="noopener">${escapeHtml(labels.pdf)}</a>
-          </div>
-        </div>
-
-        <article class="n5-hero n3-hero">
-          <div class="n5-hero-copy">
-            <span class="pill">370 ${escapeHtml(labels.kanji)} · 80 ${escapeHtml(labels.grammar)}</span>
-            <h2>${escapeHtml(labels.courseMap)}</h2>
-            <p>${escapeHtml(principle)}</p>
-            <div class="textbook-actions">
-              <a class="btn primary" href="#jlpt/n3/${escapeAttr(current?.id || "n3-lesson-1")}" data-action="n3-open-lesson" data-id="${escapeAttr(current?.id || "n3-lesson-1")}">${escapeHtml(labels.continue)}</a>
-              <button class="btn" type="button" data-action="n3-review" data-mode="due">${escapeHtml(labels.review)}</button>
-              <button class="btn ghost" type="button" data-action="n3-kanji">${escapeHtml(labels.openKanji)}</button>
-              <button class="btn ghost" type="button" data-action="n3-grammar">${escapeHtml(labels.grammarN3)}</button>
-              <button class="btn ghost" type="button" data-action="n3-reading">${escapeHtml(labels.readingN3)}</button>
-              <button class="btn ghost" type="button" data-action="n3-listening">${escapeHtml(labels.listeningN3)}</button>
-              <button class="btn ghost" type="button" data-action="n3-final">${escapeHtml(labels.finalTest)}</button>
-            </div>
-          </div>
-          ${renderMascot("eva", "happy", "lessonComplete", "n5-hero-mascot")}
-        </article>
-
-        <div class="metric-grid">
-          ${renderMetric(labels.studiedKanji, `${progress.studied}/${progress.total}`, labels.kanji, progressWidth(progress.studied, progress.total))}
-          ${renderMetric(labels.completedLessons, `${progress.completedLessons}/${lessons.length}`, labels.lessons, progressWidth(progress.completedLessons, lessons.length))}
-          ${renderMetric(labels.completedGrammar, `${progress.completedGrammar}/${state.n3Meta?.grammarCount || state.n3Grammar.length}`, labels.grammar, progressWidth(progress.completedGrammar, state.n3Meta?.grammarCount || state.n3Grammar.length))}
-          ${renderMetric(labels.completedReading, `${progress.completedReading}/${state.n3Meta?.readingCount || state.n3Reading.length}`, labels.readingN3, progressWidth(progress.completedReading, state.n3Meta?.readingCount || state.n3Reading.length))}
-          ${renderMetric(labels.completedListening, `${progress.completedListening}/${state.n3Meta?.listeningCount || state.n3Listening.length}`, labels.listeningN3, progressWidth(progress.completedListening, state.n3Meta?.listeningCount || state.n3Listening.length))}
-          ${renderMetric(labels.reviews, progress.reviews, labels.srs, progressWidth(progress.reviews, Math.max(progress.total, 1)))}
-        </div>
-
-        <section class="n5-panel n3-bridge">
-          <div>
-            <h2>${escapeHtml(labels.n5Bridge)}</h2>
-            <p>${escapeHtml(labels.n5BridgeText)}</p>
-          </div>
-          <div class="n3-bridge-grid">
-            ${((lang() === "en" && meta.n5BridgeEn?.length ? meta.n5BridgeEn : meta.n5Bridge) || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
-          </div>
-          <div class="textbook-actions">
-            <a class="btn ghost" href="#jlpt/n4">${escapeHtml(labels.reviewN5Base)}</a>
-          </div>
-        </section>
-
-        <section class="n5-panel">
-          <div>
-            <h2>${escapeHtml(labels.lessonsTitle)}</h2>
-            <p>${escapeHtml(labels.lessonsDescription)}</p>
-          </div>
-          <div class="n5-lesson-grid">
-            ${lessons.map((lesson) => renderN3LessonTile(lesson)).join("")}
-          </div>
-        </section>
-
-        <section class="n5-panel n5-review-plan">
-          <div>
-            <h2>${escapeHtml(labels.reviewPlan)}</h2>
-            <p>${escapeHtml(localized((state.n3Textbook?.textbook || {}).recommendedCycle || meta.recommendedCycle || {}))}</p>
-          </div>
-          <div class="n5-plan-row">
-            ${(meta.reviewPlan || []).map((item) => `<span class="pill">${escapeHtml(labels.day)} ${escapeHtml(item.day)} · ${escapeHtml(localized(item.label || {}))}</span>`).join("")}
-          </div>
-        </section>
-
-        ${renderJlptReadingBlock("N3")}
-      </section>
-    `;
-    }
-    function renderN3LessonTile(lesson) {
-        const status = n3LessonStatus(lesson.id);
-        const labels = n3Labels();
-        let learned = lesson.kanji.filter((kanji) => n3Course().studiedKanji[kanji]).length;
-        if (status === "completed") {
-            learned = lesson.kanji.length;
-        }
-        return `
-      <a class="n5-lesson-tile ${status}" href="#jlpt/n3/${escapeAttr(lesson.id)}" data-action="n3-open-lesson" data-id="${escapeAttr(lesson.id)}">
-        <span class="pill">${escapeHtml(labels.lesson)} ${lesson.order}</span>
-        <h3>${escapeHtml(localized(lesson.title))}</h3>
-        <p>${escapeHtml(localized(lesson.goal))}</p>
-        <div class="n5-kanji-strip n3-kanji-strip">${lesson.kanji.map((kanji) => `<b>${escapeHtml(kanji)}</b>`).join("")}</div>
-        <div class="achievement-progress" aria-label="${escapeAttr(`${learned}/${lesson.kanji.length}`)}"><i style="width:${progressWidth(learned, lesson.kanji.length)}%"></i></div>
-        <small>${escapeHtml(learned)}/${escapeHtml(lesson.kanji.length)} · ${escapeHtml(n3LessonStatusLabel(status))}</small>
-      </a>
-    `;
-    }
-    function renderN3LessonPage(textbook, lesson) {
-        const labels = n3Labels();
-        const cards = n3CardsForLesson(lesson);
-        const exercises = buildN3LessonExercises(lesson);
-        const status = n3LessonStatus(lesson.id);
-        const study = jlptLessonStudySession("N3", lesson, cards);
-        let complete = status === "completed";
-        // Local session isLessonCompleted (never resets in this page load). Combined with persisted for lock.
-        const n3SessKey = `n3:${lesson.id}`;
-        if (sessionCompletedLessons.has(n3SessKey))
-            complete = true;
-        const isLessonCompleted = complete; // explicit name per requirements. If true => button must be disabled + no complete calls possible.
-        const correct = exercises.filter((exercise) => n3ExerciseResult(exercise.id)?.correct).length;
-        const allExercisesCorrect = exercises.length > 0 && correct === exercises.length;
-        const studiedCount = cards.filter((card) => n3Course().studiedKanji[card.kanji]).length;
-        const totalKanji = lesson.kanji.length;
-        const allKanjiStudied = studiedCount >= totalKanji;
-        const readyToComplete = !complete && allExercisesCorrect && allKanjiStudied;
-        const difficult = lesson.kanji.filter((kanji) => n3Course().difficultKanji[kanji]).join(" · ");
-        const nextLesson = n3Lessons().find((item) => item.order === lesson.order + 1);
-        const miniReadingItem = n3LessonReadingItem(lesson);
-        const miniReadingComplete = miniReadingItem ? Boolean(n3Course().completedReading[miniReadingItem.id]) : false;
-        const playerId = jlptLessonStudySectionId("N3", lesson.id, "player");
-        const testId = jlptLessonStudySectionId("N3", lesson.id, "test");
-        return `
-      <section class="page textbooks-page n5-course-page n3-course-page n5-lesson-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N3 · ${escapeHtml(labels.lesson)} ${lesson.order}/37</p>
-            <h1>${escapeHtml(localized(lesson.title))}</h1>
-            <p>${escapeHtml(localized(lesson.goal))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n3-overview">${escapeHtml(labels.backToN3)}</button>
-            <button class="btn" type="button" data-action="n3-review" data-mode="difficult">${escapeHtml(labels.difficult)}</button>
-            <button class="btn ghost" type="button" data-action="n3-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-
-        <article class="n5-lesson-summary">
-          <div>
-            <span class="pill">${escapeHtml(localized(lesson.theme))}</span>
-            <h2>${escapeHtml(labels.lessonChain)}</h2>
-            <p>${escapeHtml(labels.lessonChainText)}</p>
-            <div class="tag-row">
-              <span class="pill">${escapeHtml(labels.duration)}: ${escapeHtml(lesson.durationMinutes || 30)} ${escapeHtml(labels.minutes)}</span>
-              ${lesson.grammarFocus.map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
-            </div>
-          </div>
-          <div class="mini-stat-row">
-            ${renderMetric(labels.studiedKanji, `${Math.min(study.answeredCount, lesson.kanji.length)}/${lesson.kanji.length}`, labels.kanji, progressWidth(study.answeredCount, lesson.kanji.length))}
-            ${renderMetric(labels.exercises, `${correct}/${exercises.length}`, labels.correct, progressWidth(correct, exercises.length))}
-          </div>
-        </article>
-
-        ${renderJlptLessonStudyPlayer("N3", lesson, cards, labels, {
-            playerId,
-            answerAction: "jlpt-lesson-answer",
-            examples: (card) => n3CardExamples(card),
-            sentence: (card) => renderN3CardSentence(card, lesson)
-        })}
-
-        ${renderN3LessonGrammar(lesson)}
-
-        ${renderN3LessonMiniReading(lesson)}
-
-        <section class="n5-panel">
-          <div>
-            <h2>${escapeHtml(labels.sentences)}</h2>
-            <p>${escapeHtml(labels.sentencesText)}</p>
-          </div>
-          <div class="n5-sentence-list">
-            ${lesson.sentences.map((sentence) => `
-              <article>
-                <strong>${escapeHtml(sentence.jp)}</strong>
-                <span>${escapeHtml(displayHiragana(sentence.reading || ""))}</span>
-                <small>${escapeHtml(localized({ ru: sentence.ru, en: sentence.en }))}</small>
-              </article>
-            `).join("")}
-          </div>
-        </section>
-
-        <section class="n5-panel" id="${escapeAttr(testId)}">
-          <div>
-            <h2>${escapeHtml(labels.exercises)}</h2>
-            <p>${escapeHtml(labels.exercisesText)}</p>
-          </div>
-          <div class="n5-exercise-list">
-            ${exercises.map((exercise) => renderN3Exercise(exercise)).join("")}
-          </div>
-        </section>
-
-        <section class="n5-result-panel ${complete ? "is-complete" : ""}">
-          <div>
-            <h2>${escapeHtml(complete ? labels.lessonComplete : labels.lessonResult)}</h2>
-            <p>${escapeHtml(complete ? labels.lessonCompleteText : labels.lessonResultText)}</p>
-            <div class="tag-row">
-              <span class="pill">${escapeHtml(labels.studiedKanji)}: ${cards.filter((card) => n3Course().studiedKanji[card.kanji]).length}/${lesson.kanji.length}</span>
-              <span class="pill">${escapeHtml(labels.correct)}: ${correct}/${exercises.length}</span>
-              ${miniReadingItem ? `<span class="pill">${escapeHtml(labels.miniReadingTitle)}: ${escapeHtml(miniReadingComplete ? labels.completed : labels.none)}</span>` : ""}
-              <span class="pill">${escapeHtml(labels.difficult)}: ${escapeHtml(difficult || labels.none)}</span>
-            </div>
-            ${!complete && !readyToComplete ? `<p class="n5-feedback">${escapeHtml(lang() === "ru" ? "Завершите все кандзи и упражнения урока." : "Complete all kanji and exercises in the lesson.")}</p>` : ""}
-          </div>
-          <div class="actions">
-            <button class="btn primary" type="button" data-action="n3-complete-lesson" data-id="${escapeAttr(lesson.id)}" ${(isLessonCompleted || !readyToComplete) ? 'disabled' : ''}>${escapeHtml(isLessonCompleted ? (lang() === "ru" ? "Урок завершён" : "Lesson completed") : labels.completeLesson)}</button>
-            <button class="btn" type="button" data-action="n3-review" data-mode="difficult">${escapeHtml(labels.repeatMistakes)}</button>
-            ${nextLesson ? `<a class="btn ghost" href="#jlpt/n3/${escapeAttr(nextLesson.id)}" data-action="n3-open-lesson" data-id="${escapeAttr(nextLesson.id)}">${escapeHtml(labels.nextLesson)}</a>` : `<button class="btn ghost" type="button" data-action="n3-final">${escapeHtml(labels.finalTest)}</button>`}
-          </div>
-        </section>
-      </section>
-    `;
-    }
-    function n3LessonReadingItem(lesson) {
-        if (!lesson?.miniReadingId)
-            return null;
-        return state.n3Reading.find((item) => item.id === lesson.miniReadingId) || null;
-    }
-    function renderN3LessonMiniReading(lesson) {
-        const labels = n3Labels();
-        const item = n3LessonReadingItem(lesson);
-        if (!item)
-            return "";
-        return `
-      <section class="n5-panel">
-        <div>
-          <h2>${escapeHtml(labels.miniReadingTitle)}</h2>
-          <p>${escapeHtml(labels.miniReadingText)}</p>
-        </div>
-        ${renderN3ReadingCard(item, "reading")}
-      </section>
-    `;
-    }
-    function renderN3KanjiStudyCard(card, lesson, index) {
-        const labels = n3Labels();
-        const progress = getCardProgress(card.id);
-        const examples = n3CardExamples(card);
-        const hint = n3CardHint(card, examples[0]);
-        const written = Boolean(n3Course().writingPractice[card.kanji]);
-        const difficult = Boolean(n3Course().difficultKanji[card.kanji]);
-        return `
-      <article class="n5-kanji-card ${difficult ? "is-difficult" : ""}">
-        <div class="n5-kanji-topline">
-          <span class="pill">${escapeHtml(labels.step)} ${index + 1}</span>
-          <span class="pill">${escapeHtml(progress.state)}</span>
-        </div>
-        <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-        <h3>${escapeHtml(cardMeaning(card))}</h3>
-        <dl class="n5-readings">
-          ${renderKanjiReadingDefinition(card, "onyomi", labels.onyomi, card.onyomi)}
-          ${renderKanjiReadingDefinition(card, "kunyomi", labels.kunyomi, card.kunyomi || card.hiragana)}
-        </dl>
-        <div class="n5-word-list">
-          ${examples.map((example) => `
-            <p><b>${escapeHtml(example.word || card.kanji)}</b><span>${escapeHtml(displayHiragana(example.reading || ""))} · ${escapeHtml(exampleTranslation(example))}</span></p>
-          `).join("")}
-        </div>
-        <p class="n5-hint">${escapeHtml(hint)}</p>
-        ${renderN3CardSentence(card, lesson)}
-        <div class="textbook-actions">
-          <button class="btn primary" type="button" data-action="n3-srs" data-id="${escapeAttr(card.id)}" data-rating="good" data-source="lesson">${escapeHtml(labels.addToSrs)}</button>
-          <button class="btn success" type="button" data-action="n3-srs" data-id="${escapeAttr(card.id)}" data-rating="easy">${escapeHtml(labels.know)}</button>
-          <button class="btn warning" type="button" data-action="n3-srs" data-id="${escapeAttr(card.id)}" data-rating="again" data-source="lesson">${escapeHtml(labels.hard)}</button>
-          <button class="btn ghost" type="button" data-action="n3-writing-done" data-id="${escapeAttr(card.id)}">${escapeHtml(written ? labels.written : labels.markWritten)}</button>
-        </div>
-      </article>
-    `;
-    }
-    function renderN3CardSentence(card, lesson) {
-        const sentence = lesson.sentences.find((item) => item.jp.includes(card.kanji)) || lesson.sentences[0];
-        if (!sentence)
-            return "";
-        const grammar = (lesson.grammarFocus || []).find((item) => sentence.jp.includes(String(item).replace(/[“~〜].*/, ""))) || lesson.grammarFocus?.[0] || "";
-        return `
-      <div class="n5-card-sentence">
-        <strong>${escapeHtml(sentence.jp)}</strong>
-        <span>${escapeHtml(displayHiragana(sentence.reading || ""))}</span>
-        <small>${escapeHtml(localized({ ru: sentence.ru, en: sentence.en }))}</small>
-        ${grammar ? `<small>${escapeHtml(n3Labels().grammar)}: ${escapeHtml(grammar)}</small>` : ""}
-      </div>
-    `;
-    }
-    function renderN3LessonGrammar(lesson) {
-        const labels = n3Labels();
-        const grammarItems = (lesson.grammarFocus || []).map((pattern) => n3GrammarByPattern(pattern)).filter(Boolean).slice(0, 3);
-        if (!grammarItems.length)
-            return "";
-        return `
-      <section class="n5-panel n3-grammar-panel">
-        <div>
-          <h2>${escapeHtml(labels.miniGrammar)}</h2>
-          <p>${escapeHtml(labels.miniGrammarText)}</p>
-        </div>
-        <div class="n3-section-grid">
-          ${grammarItems.map((item) => `
-            <article class="n3-grammar-card">
-              <span class="pill">${escapeHtml(item.pattern)}</span>
-              <h3>${escapeHtml(localized(item.title))}</h3>
-              <p>${escapeHtml(localized(item.explanation))}</p>
-              ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
-              ${item.examples?.[0] ? `<div class="n5-card-sentence"><strong>${escapeHtml(item.examples[0].jp)}</strong><span>${escapeHtml(item.examples[0].reading || "")}</span><small>${escapeHtml(localized({ ru: item.examples[0].ru, en: item.examples[0].en }))}</small></div>` : ""}
-              <button class="btn ghost" type="button" data-action="n3-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(localizedGrammarAnswer(item))}">${escapeHtml(n3Course().completedGrammar[item.id] ? labels.completed : labels.markGrammar)}</button>
-            </article>
-          `).join("")}
-        </div>
-      </section>
-    `;
-    }
     function renderN3Exercise(exercise) {
         const labels = n3Labels();
         const result = n3ExerciseResult(exercise.id);
@@ -17948,283 +16848,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             ? labels.correctAnswer
             : `${labels.wrongAnswer}: ${exercise.answerLabel || exercise.answer}`;
         return `<p class="n5-feedback">${escapeHtml(text)}</p>`;
-    }
-    function renderN3ReviewPage(textbook) {
-        const labels = n3Labels();
-        const mode = n3Course().activeReviewMode || "due";
-        const cards = n3ReviewCards(mode);
-        return `
-      <section class="page textbooks-page n5-course-page n3-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N3 · ${escapeHtml(t("review"))}</p>
-            <h1>${escapeHtml(labels.reviewTitle)}</h1>
-            <p>${escapeHtml(labels.reviewDescription)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n3-overview">${escapeHtml(labels.backToN3)}</button>
-            <button class="btn ghost" type="button" data-action="n3-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-        <div class="jlpt-filter-bar" role="tablist" aria-label="N3 review modes">
-          ${(state.n3Exercises?.reviewModes || []).map((item) => `
-            <button class="btn ${mode === item.id ? "primary" : "ghost"}" type="button" data-action="n3-review" data-mode="${escapeAttr(item.id)}">${escapeHtml(localized(item.title))}</button>
-          `).join("")}
-        </div>
-        <div class="n5-kanji-grid">
-          ${cards.map((card, index) => renderN3ReviewCard(card, index)).join("") || `<article class="empty-state"><h3>${escapeHtml(labels.noReviewCards)}</h3></article>`}
-        </div>
-      </section>
-    `;
-    }
-    function renderN3ReviewCard(card, index) {
-        const labels = n3Labels();
-        const progress = getCardProgress(card.id);
-        return `
-      <article class="n5-kanji-card n5-review-card">
-        <div class="n5-kanji-topline">
-          <span class="pill">${index + 1}</span>
-          <span class="pill">${escapeHtml(progress.state)} · ${escapeHtml(formatDue(progress.dueAt))}</span>
-        </div>
-        <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-        <h3>${escapeHtml(cardMeaning(card))}</h3>
-        <p>${escapeHtml(n3CardExamples(card)[0]?.word || card.hiragana || "")} · ${escapeHtml(n3CardExamples(card)[0]?.reading || card.romaji || "")}</p>
-        <div class="textbook-actions">
-          <button class="btn success" type="button" data-action="n3-srs" data-id="${escapeAttr(card.id)}" data-rating="easy">${escapeHtml(labels.know)}</button>
-          <button class="btn warning" type="button" data-action="n3-srs" data-id="${escapeAttr(card.id)}" data-rating="again">${escapeHtml(labels.hard)}</button>
-        </div>
-      </article>
-    `;
-    }
-    function renderN3KanjiListPage(textbook) {
-        const labels = n3Labels();
-        const cards = n3AllCards();
-        return `
-      <section class="page textbooks-page n5-course-page n3-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N3 · 370</p>
-            <h1>${escapeHtml(labels.kanjiListTitle)}</h1>
-            <p>${escapeHtml(labels.kanjiListText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n3-overview">${escapeHtml(labels.backToN3)}</button>
-            <button class="btn" type="button" data-action="n3-review" data-mode="all">${escapeHtml(labels.reviewAll)}</button>
-          </div>
-        </div>
-        <div class="n5-kanji-grid n3-kanji-catalog">
-          ${cards.map((card, index) => `
-            <article class="n5-kanji-card">
-              <div class="n5-kanji-topline"><span class="pill">${index + 1}/370</span><span class="pill">${escapeHtml(getCardProgress(card.id).state)}</span></div>
-              <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-              <h3>${escapeHtml(cardMeaning(card))}</h3>
-              <p>${escapeHtml(n3CardExamples(card)[0]?.word || "")} · ${escapeHtml(n3CardExamples(card)[0]?.reading || "")}</p>
-              <div class="textbook-actions">
-                <button class="btn primary" type="button" data-action="n3-srs" data-id="${escapeAttr(card.id)}" data-rating="good">${escapeHtml(labels.addToSrs)}</button>
-              </div>
-            </article>
-          `).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN3GrammarPage(textbook) {
-        const labels = n3Labels();
-        return `
-      <section class="page textbooks-page n5-course-page n3-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N3 · Grammar</p>
-            <h1>${escapeHtml(labels.grammarTitle)}</h1>
-            <p>${escapeHtml(labels.grammarText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n3-overview">${escapeHtml(labels.backToN3)}</button>
-            <button class="btn ghost" type="button" data-action="n3-reading">${escapeHtml(labels.readingN3)}</button>
-          </div>
-        </div>
-        <div class="metric-grid">
-          ${renderMetric(labels.completedGrammar, `${Object.keys(n3Course().completedGrammar || {}).length}/${state.n3Grammar.length}`, labels.grammar, progressWidth(Object.keys(n3Course().completedGrammar || {}).length, state.n3Grammar.length))}
-          ${renderMetric(labels.questions, state.n3Grammar.length, labels.grammar, 100)}
-        </div>
-        <div class="n3-section-grid">
-          ${state.n3Grammar.map((item) => {
-            const result = n3Course().grammarResults?.[item.id];
-            return `
-              <article class="n3-grammar-card ${result ? (result.correct ? "is-correct" : "is-wrong") : ""}">
-                <span class="pill">${escapeHtml(item.order)} · ${escapeHtml(item.pattern)}</span>
-                <h3>${escapeHtml(localized(item.title))}</h3>
-                <p>${escapeHtml(localized(item.explanation))}</p>
-                ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
-                ${(item.examples || []).slice(0, 2).map((example) => `<div class="n5-card-sentence"><strong>${escapeHtml(example.jp)}</strong><span>${escapeHtml(displayHiragana(example.reading || ""))}</span><small>${escapeHtml(localized({ ru: example.ru, en: example.en }))}</small></div>`).join("")}
-                ${item.question ? `<h4>${escapeHtml(localized(item.question))}</h4>` : ""}
-                <div class="n5-option-grid">
-                  ${(localizedGrammarOptions(item).length ? localizedGrammarOptions(item) : [localizedGrammarAnswer(item)]).map((option) => `
-                    <button class="btn ${result?.selected === option ? (result.correct ? "success" : "warning") : "ghost"}" type="button" data-action="n3-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(option)}">${escapeHtml(option)}</button>
-                  `).join("")}
-                </div>
-                ${result ? `<p class="n5-feedback">${escapeHtml(result.correct ? labels.correctAnswer : `${labels.wrongAnswer}: ${localizedGrammarAnswer(item)}`)}</p>` : ""}
-              </article>
-            `;
-        }).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN3ReadingPage(textbook) {
-        const labels = n3Labels();
-        const viewedChanged = markJlptReadingViewed("N3", "n3_reading_page");
-        const seededChanged = seedReadingExerciseSrs("N3");
-        if (viewedChanged || seededChanged)
-            saveProgress();
-        return `
-      <section class="page textbooks-page n5-course-page n3-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N3 · Reading</p>
-            <h1>${escapeHtml(labels.readingTitle)}</h1>
-            <p>${escapeHtml(labels.readingText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n3-overview">${escapeHtml(labels.backToN3)}</button>
-            <button class="btn ghost" type="button" data-action="n3-listening">${escapeHtml(labels.listeningN3)}</button>
-          </div>
-        </div>
-        <div class="n3-section-grid">
-          ${state.n3Reading.map((item) => renderN3ReadingCard(item, "reading")).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN3ListeningPage(textbook) {
-        const labels = n3Labels();
-        return `
-      <section class="page textbooks-page n5-course-page n3-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N3 · Listening</p>
-            <h1>${escapeHtml(labels.listeningTitle)}</h1>
-            <p>${escapeHtml(labels.listeningText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n3-overview">${escapeHtml(labels.backToN3)}</button>
-            <button class="btn ghost" type="button" data-action="n3-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-        <div class="n3-section-grid">
-          ${state.n3Listening.map((item) => renderN3ReadingCard(item, "listening")).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN3ReadingCard(item, mode) {
-        const labels = n3Labels();
-        const completed = mode === "reading" ? n3Course().completedReading[item.id] : n3Course().completedListening[item.id];
-        const answerStore = mode === "reading" ? n3Course().readingAnswers : n3Course().listeningAnswers;
-        const action = mode === "reading" ? "n3-reading-complete" : "n3-listening-complete";
-        return `
-      <article class="n3-reading-card ${completed ? "is-correct" : ""}">
-        <span class="pill">${escapeHtml(localized(item.title))}</span>
-        ${Array.isArray(item.dialogue) ? `<div class="n5-sentence-list">${item.dialogue.map((line) => `<article><strong>${escapeHtml(line)}</strong></article>`).join("")}</div>` : `<p class="n3-jp-text">${escapeHtml(item.jp || "")}</p>`}
-        ${localized({ru:item.ru,en:item.en}) ? `<p>${escapeHtml(localized({ru:item.ru,en:item.en}))}</p>` : ""}
-        ${(item.questions || []).map((question, index) => {
-            const key = `${item.id}:${index}`;
-            const result = answerStore?.[key];
-            const options = Array.isArray(question.options) ? question.options : [];
-            return `
-            <div class="n3-question-block">
-              <h3>${escapeHtml(localized(question.prompt || item.question || {}))}</h3>
-              <div class="n5-option-grid">
-                ${options.map((option) => `<button class="btn ${result?.selected === option.value ? (result.correct ? "success" : "warning") : "ghost"}" type="button" data-action="${escapeAttr(action)}" data-id="${escapeAttr(item.id)}" data-question="${escapeAttr(index)}" data-value="${escapeAttr(option.value)}">${escapeHtml(localized(option.label || option))}</button>`).join("")}
-              </div>
-              ${result ? `<p class="n5-feedback">${escapeHtml(result.correct ? labels.correctAnswer : labels.wrongAnswer)}</p>` : ""}
-            </div>
-          `;
-        }).join("")}
-      </article>
-    `;
-    }
-    function renderN3FinalTestPage(textbook) {
-        const labels = n3Labels();
-        const config = state.n3FinalTest || {};
-        const questions = buildN3FinalQuestions();
-        const test = n3Course().finalTest;
-        const stats = finalTestQuestionStats(test, questions);
-        const answered = stats.answered;
-        const ready = stats.ready;
-        // AGGRESSIVE FIX for final test result display bug (same as N5):
-        if (test && typeof test.score === 'number' && test.score > 0 && test.totalQuestions > 0) {
-            const calc = Math.round((test.score / test.totalQuestions) * 100);
-            if (!test.percent || test.percent === 0 || test.percent !== calc) {
-                test.percent = calc;
-            }
-            if (!test.completedAt) {
-                test.completedAt = new Date().toISOString();
-            }
-            saveProgress();
-        }
-        const completed = Boolean(test.completedAt) || (typeof test.percent === "number" && test.percent > 0) || (typeof test.score === "number" && test.score > 0);
-        const displayPercent = (typeof test.percent === "number" && test.percent > 0) ? test.percent : (Number(test.score || 0) && test.totalQuestions ? Math.round((test.score / test.totalQuestions) * 100) : 0);
-        return `
-      <section class="page textbooks-page n5-course-page n3-course-page n5-final-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N3 · Final</p>
-            <h1>${escapeHtml(localized(config.title || {}))}</h1>
-            <p>${escapeHtml(localized(config.description || {}))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n3-overview">${escapeHtml(labels.backToN3)}</button>
-            <button class="btn" type="button" data-action="n3-final-reset">${escapeHtml(labels.resetTest)}</button>
-          </div>
-        </div>
-
-        <div class="metric-grid">
-          ${renderMetric(labels.questions, `${answered}/${questions.length}`, labels.finalTest, progressWidth(answered, questions.length))}
-          ${renderMetric(labels.score, completed || displayPercent > 0 ? `${displayPercent}%` : "—", `${config.passingPercent || 80}%`, completed || displayPercent > 0 ? displayPercent : 0)}
-          ${renderMetric(labels.mistakes, completed ? (test.mistakes || []).length : 0, labels.difficult, completed ? progressWidth((test.mistakes || []).length, questions.length) : 0)}
-        </div>
-
-        ${completed ? `
-          <section class="n5-result-panel ${test.passed ? "is-complete" : ""}">
-            <div>
-              <h2>${escapeHtml(test.passed ? labels.finalPassed : labels.finalNeedsReview)}</h2>
-              <p>${escapeHtml(test.passed ? labels.finalPassedText : labels.finalNeedsReviewText)}</p>
-            </div>
-            <button class="btn primary" type="button" data-action="n3-review" data-mode="difficult">${escapeHtml(labels.repeatMistakes)}</button>
-            ${renderJlptNextLevelButton("N3", "btn primary")}
-          </section>
-        ` : ""}
-
-        <div class="n5-exercise-list">
-          ${questions.map((question, index) => renderN3FinalQuestion(question, index)).join("")}
-        </div>
-        ${ready ? "" : `<p class="n5-feedback">${escapeHtml(lang() === "ru" ? "Ответь на все вопросы перед завершением теста." : "Answer all questions before finishing the test.")}</p>`}
-        <div class="n5-final-actions">
-          <button class="btn primary" type="button" data-action="n3-final-submit" ${state.finalTestBusy ? "disabled" : ""}>${escapeHtml(labels.submitFinal)}</button>
-          ${renderJlptNextLevelButton("N3", "btn ghost")}
-          <button class="btn ghost" type="button" data-action="n3-review" data-mode="all">${escapeHtml(labels.reviewAll)}</button>
-        </div>
-      </section>
-    `;
-    }
-    function renderN3FinalQuestion(question, index) {
-        const answer = n3Course().finalTest.answers?.[question.id];
-        const complete = Boolean(n3Course().finalTest.completedAt);
-        return `
-      <article class="n5-exercise-card ${complete ? (answer === question.answer ? "is-correct" : "is-wrong") : ""}">
-        <span class="pill">${index + 1} · ${escapeHtml(question.type)}</span>
-        <h3>${escapeHtml(question.prompt)}</h3>
-        <div class="n5-option-grid">
-          ${question.options.map((option) => {
-            const selectedOption = answer === option.value;
-            const answerOption = complete && option.value === question.answer;
-            return `<button class="btn ${answerOption ? "success" : selectedOption ? "primary" : "ghost"}" type="button" data-action="n3-final-answer" data-id="${escapeAttr(question.id)}" data-value="${escapeAttr(option.value)}">${escapeHtml(option.label)}</button>`;
-        }).join("")}
-        </div>
-        ${complete && answer !== question.answer ? `<p class="n5-feedback">${escapeHtml(n3Labels().wrongAnswer)}: ${escapeHtml(question.answerLabel)}</p>` : ""}
-      </article>
-    `;
     }
     function n3Labels() {
         return lang() === "ru"
@@ -19279,348 +17902,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function n3DomId(id) {
         return `n3-input-${String(id || "").replace(/[^a-z0-9_-]+/gi, "-")}`;
     }
-    function renderN2CoursePage(textbook) {
-        state.activeTextbookLevel = "N2";
-        state.activeJlptLesson = "N2";
-        const course = ensureN2CourseProgress();
-        if (!course.opened) {
-            course.opened = true;
-            evaluateAchievements({ silent: true });
-            saveProgress();
-        }
-        const subroute = String(state.activeTextbookSubroute || "");
-        if (subroute === "final-test" || subroute === "final")
-            return renderN2FinalTestPage(textbook);
-        if (subroute === "review")
-            return renderN2ReviewPage(textbook);
-        if (subroute === "kanji")
-            return renderN2KanjiListPage(textbook);
-        if (subroute === "grammar")
-            return renderN2GrammarPage(textbook);
-        if (subroute === "reading")
-            return renderN2ReadingPage(textbook);
-        if (subroute === "listening")
-            return renderN2ListeningPage(textbook);
-        const lesson = n2LessonById(subroute);
-        if (lesson) {
-            n2Course().currentLessonId = lesson.id;
-            rememberJlptLessonVisit("N2", lesson.id, "n2_lesson_page");
-            markJlptLessonKanjiSeen("N2", lesson, "n2_lesson_page");
-            return renderN2LessonPage(textbook, lesson);
-        }
-        return renderN2OverviewPage(textbook);
-    }
-    function renderN2OverviewPage(textbook) {
-        const progress = n2ProgressSummary();
-        const labels = n2Labels();
-        const lessons = n2Lessons();
-        const current = n2CurrentLesson();
-        const meta = state.n2Meta || {};
-        const principle = localized(meta.principle || {});
-        return `
-      <section class="page textbooks-page n5-course-page n2-course-page">
-        <div class="section-head n5-course-head">
-          <div>
-            <p class="eyebrow">JLPT N2 · Flash Kanji</p>
-            <h1>${escapeHtml(labels.title)}</h1>
-            <p>${escapeHtml(localized(meta.description || textbook.description || {}))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(labels.allTextbooks)}</button>
-            <a class="btn ghost" href="${escapeAttr(meta.pdfUrl || textbook.pdfUrl || textbook.pdfFile || "")}" download="flashkanji_N2_textbook_flashkanji_space.pdf" target="_blank" rel="noopener">${escapeHtml(labels.pdf)}</a>
-          </div>
-        </div>
-
-        <article class="n5-hero n2-hero">
-          <div class="n5-hero-copy">
-            <span class="pill">${escapeHtml(meta.kanjiCount || 380)} ${escapeHtml(labels.kanji)} · ${escapeHtml(meta.grammarCount || state.n2Grammar.length || 120)} ${escapeHtml(labels.grammar)}</span>
-            <h2>${escapeHtml(labels.courseMap)}</h2>
-            <p>${escapeHtml(principle)}</p>
-            <div class="textbook-actions">
-              <a class="btn primary" href="#jlpt/n2/${escapeAttr(current?.id || "n2-lesson-1")}" data-action="n2-open-lesson" data-id="${escapeAttr(current?.id || "n2-lesson-1")}">${escapeHtml(labels.continue)}</a>
-              <button class="btn" type="button" data-action="n2-review" data-mode="due">${escapeHtml(labels.review)}</button>
-              <button class="btn ghost" type="button" data-action="n2-kanji">${escapeHtml(labels.openKanji)}</button>
-              <button class="btn ghost" type="button" data-action="n2-grammar">${escapeHtml(labels.grammarN2)}</button>
-              <button class="btn ghost" type="button" data-action="n2-reading">${escapeHtml(labels.readingN2)}</button>
-              <button class="btn ghost" type="button" data-action="n2-listening">${escapeHtml(labels.listeningN2)}</button>
-              <button class="btn ghost" type="button" data-action="n2-final">${escapeHtml(labels.finalTest)}</button>
-            </div>
-          </div>
-          ${renderMascot("eva", "happy", "lessonComplete", "n5-hero-mascot")}
-        </article>
-
-        <div class="metric-grid">
-          ${renderMetric(labels.studiedKanji, `${progress.studied}/${progress.total}`, labels.kanji, progressWidth(progress.studied, progress.total))}
-          ${renderMetric(labels.completedLessons, `${progress.completedLessons}/${lessons.length}`, labels.lessons, progressWidth(progress.completedLessons, lessons.length))}
-          ${renderMetric(labels.completedGrammar, `${progress.completedGrammar}/${state.n2Meta?.grammarCount || state.n2Grammar.length}`, labels.grammar, progressWidth(progress.completedGrammar, state.n2Meta?.grammarCount || state.n2Grammar.length))}
-          ${renderMetric(labels.completedReading, `${progress.completedReading}/${state.n2Meta?.readingCount || state.n2Reading.length}`, labels.readingN2, progressWidth(progress.completedReading, state.n2Meta?.readingCount || state.n2Reading.length))}
-          ${renderMetric(labels.completedListening, `${progress.completedListening}/${state.n2Meta?.listeningCount || state.n2Listening.length}`, labels.listeningN2, progressWidth(progress.completedListening, state.n2Meta?.listeningCount || state.n2Listening.length))}
-          ${renderMetric(labels.reviews, progress.reviews, labels.srs, progressWidth(progress.reviews, Math.max(progress.total, 1)))}
-        </div>
-
-        <section class="n5-panel n2-bridge">
-          <div>
-            <h2>${escapeHtml(labels.n5Bridge)}</h2>
-            <p>${escapeHtml(labels.n5BridgeText)}</p>
-          </div>
-          <div class="n2-bridge-grid">
-            ${((lang() === "en" && meta.n5BridgeEn?.length ? meta.n5BridgeEn : meta.n5Bridge) || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
-          </div>
-          <div class="textbook-actions">
-            <button class="btn ghost" type="button" data-action="n3-overview">${escapeHtml(labels.reviewN5Base)}</button>
-          </div>
-        </section>
-
-        <section class="n5-panel">
-          <div>
-            <h2>${escapeHtml(labels.lessonsTitle)}</h2>
-            <p>${escapeHtml(labels.lessonsDescription)}</p>
-          </div>
-          <div class="n5-lesson-grid">
-            ${lessons.map((lesson) => renderN2LessonTile(lesson)).join("")}
-          </div>
-        </section>
-
-        <section class="n5-panel n5-review-plan">
-          <div>
-            <h2>${escapeHtml(labels.reviewPlan)}</h2>
-            <p>${escapeHtml(localized((state.n2Textbook?.textbook || {}).recommendedCycle || meta.recommendedCycle || {}))}</p>
-          </div>
-          <div class="n5-plan-row">
-            ${(meta.reviewPlan || []).map((item) => `<span class="pill">${escapeHtml(labels.day)} ${escapeHtml(item.day)} · ${escapeHtml(localized(item.label || {}))}</span>`).join("")}
-          </div>
-        </section>
-
-        ${renderJlptReadingBlock("N2")}
-      </section>
-    `;
-    }
-    function renderN2LessonTile(lesson) {
-        const status = n2LessonStatus(lesson.id);
-        const labels = n2Labels();
-        let learned = lesson.kanji.filter((kanji) => n2Course().studiedKanji[kanji]).length;
-        if (status === "completed") {
-            learned = lesson.kanji.length;
-        }
-        return `
-      <a class="n5-lesson-tile ${status}" href="#jlpt/n2/${escapeAttr(lesson.id)}" data-action="n2-open-lesson" data-id="${escapeAttr(lesson.id)}">
-        <span class="pill">${escapeHtml(labels.lesson)} ${lesson.order}</span>
-        <h3>${escapeHtml(localized(lesson.title))}</h3>
-        <p>${escapeHtml(localized(lesson.goal))}</p>
-        <div class="n5-kanji-strip n2-kanji-strip">${lesson.kanji.map((kanji) => `<b>${escapeHtml(kanji)}</b>`).join("")}</div>
-        <div class="achievement-progress" aria-label="${escapeAttr(`${learned}/${lesson.kanji.length}`)}"><i style="width:${progressWidth(learned, lesson.kanji.length)}%"></i></div>
-        <small>${escapeHtml(learned)}/${escapeHtml(lesson.kanji.length)} · ${escapeHtml(n2LessonStatusLabel(status))}</small>
-      </a>
-    `;
-    }
-    function renderN2LessonPage(textbook, lesson) {
-        const labels = n2Labels();
-        const cards = n2CardsForLesson(lesson);
-        const exercises = buildN2LessonExercises(lesson);
-        const status = n2LessonStatus(lesson.id);
-        const study = jlptLessonStudySession("N2", lesson, cards);
-        let complete = status === "completed";
-        // Local session isLessonCompleted (never resets in this page load). Combined with persisted for lock.
-        const n2SessKey = `n2:${lesson.id}`;
-        if (sessionCompletedLessons.has(n2SessKey))
-            complete = true;
-        const isLessonCompleted = complete; // explicit name per requirements. If true => button must be disabled + no complete calls possible.
-        const correct = exercises.filter((exercise) => n2ExerciseResult(exercise.id)?.correct).length;
-        const allExercisesCorrect = exercises.length > 0 && correct === exercises.length;
-        const studiedCount = cards.filter((card) => n2Course().studiedKanji[card.kanji]).length;
-        const totalKanji = lesson.kanji.length;
-        const allKanjiStudied = studiedCount >= totalKanji;
-        const readyToComplete = !complete && allExercisesCorrect && allKanjiStudied;
-        const difficult = lesson.kanji.filter((kanji) => n2Course().difficultKanji[kanji]).join(" · ");
-        const nextLesson = n2Lessons().find((item) => item.order === lesson.order + 1);
-        const miniReadingItem = n2LessonReadingItem(lesson);
-        const miniReadingComplete = miniReadingItem ? Boolean(n2Course().completedReading[miniReadingItem.id]) : false;
-        const playerId = jlptLessonStudySectionId("N2", lesson.id, "player");
-        const testId = jlptLessonStudySectionId("N2", lesson.id, "test");
-        return `
-      <section class="page textbooks-page n5-course-page n2-course-page n5-lesson-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N2 · ${escapeHtml(labels.lesson)} ${lesson.order}/38</p>
-            <h1>${escapeHtml(localized(lesson.title))}</h1>
-            <p>${escapeHtml(localized(lesson.goal))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n2-overview">${escapeHtml(labels.backToN2)}</button>
-            <button class="btn" type="button" data-action="n2-review" data-mode="difficult">${escapeHtml(labels.difficult)}</button>
-            <button class="btn ghost" type="button" data-action="n2-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-
-        <article class="n5-lesson-summary">
-          <div>
-            <span class="pill">${escapeHtml(localized(lesson.theme))}</span>
-            <h2>${escapeHtml(labels.lessonChain)}</h2>
-            <p>${escapeHtml(labels.lessonChainText)}</p>
-            <div class="tag-row">
-              <span class="pill">${escapeHtml(labels.duration)}: ${escapeHtml(lesson.durationMinutes || 30)} ${escapeHtml(labels.minutes)}</span>
-              ${lesson.grammarFocus.map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
-            </div>
-          </div>
-          <div class="mini-stat-row">
-            ${renderMetric(labels.studiedKanji, `${Math.min(study.answeredCount, lesson.kanji.length)}/${lesson.kanji.length}`, labels.kanji, progressWidth(study.answeredCount, lesson.kanji.length))}
-            ${renderMetric(labels.exercises, `${correct}/${exercises.length}`, labels.correct, progressWidth(correct, exercises.length))}
-          </div>
-        </article>
-
-        ${renderJlptLessonStudyPlayer("N2", lesson, cards, labels, {
-            playerId,
-            answerAction: "jlpt-lesson-answer",
-            examples: (card) => n2CardExamples(card),
-            sentence: (card) => renderN2CardSentence(card, lesson)
-        })}
-
-        ${renderN2LessonGrammar(lesson)}
-
-        ${renderN2LessonMiniReading(lesson)}
-
-        <section class="n5-panel">
-          <div>
-            <h2>${escapeHtml(labels.sentences)}</h2>
-            <p>${escapeHtml(labels.sentencesText)}</p>
-          </div>
-          <div class="n5-sentence-list">
-            ${lesson.sentences.map((sentence) => `
-              <article>
-                <strong>${escapeHtml(sentence.jp)}</strong>
-                <span>${escapeHtml(displayHiragana(sentence.reading || ""))}</span>
-                <small>${escapeHtml(localized({ ru: sentence.ru, en: sentence.en }))}</small>
-              </article>
-            `).join("")}
-          </div>
-        </section>
-
-        <section class="n5-panel" id="${escapeAttr(testId)}">
-          <div>
-            <h2>${escapeHtml(labels.exercises)}</h2>
-            <p>${escapeHtml(labels.exercisesText)}</p>
-          </div>
-          <div class="n5-exercise-list">
-            ${exercises.map((exercise) => renderN2Exercise(exercise)).join("")}
-          </div>
-        </section>
-
-        <section class="n5-result-panel ${complete ? "is-complete" : ""}">
-          <div>
-            <h2>${escapeHtml(complete ? labels.lessonComplete : labels.lessonResult)}</h2>
-            <p>${escapeHtml(complete ? labels.lessonCompleteText : labels.lessonResultText)}</p>
-            <div class="tag-row">
-              <span class="pill">${escapeHtml(labels.studiedKanji)}: ${cards.filter((card) => n2Course().studiedKanji[card.kanji]).length}/${lesson.kanji.length}</span>
-              <span class="pill">${escapeHtml(labels.correct)}: ${correct}/${exercises.length}</span>
-              ${miniReadingItem ? `<span class="pill">${escapeHtml(labels.miniReadingTitle)}: ${escapeHtml(miniReadingComplete ? labels.completed : labels.none)}</span>` : ""}
-              <span class="pill">${escapeHtml(labels.difficult)}: ${escapeHtml(difficult || labels.none)}</span>
-            </div>
-            ${!complete && !readyToComplete ? `<p class="n5-feedback">${escapeHtml(lang() === "ru" ? "Завершите все кандзи и упражнения урока." : "Complete all kanji and exercises in the lesson.")}</p>` : ""}
-          </div>
-          <div class="actions">
-            <button class="btn primary" type="button" data-action="n2-complete-lesson" data-id="${escapeAttr(lesson.id)}" ${(isLessonCompleted || !readyToComplete) ? 'disabled' : ''}>${escapeHtml(isLessonCompleted ? (lang() === "ru" ? "Урок завершён" : "Lesson completed") : labels.completeLesson)}</button>
-            <button class="btn" type="button" data-action="n2-review" data-mode="difficult">${escapeHtml(labels.repeatMistakes)}</button>
-            ${nextLesson ? `<a class="btn ghost" href="#jlpt/n2/${escapeAttr(nextLesson.id)}" data-action="n2-open-lesson" data-id="${escapeAttr(nextLesson.id)}">${escapeHtml(labels.nextLesson)}</a>` : `<button class="btn ghost" type="button" data-action="n2-final">${escapeHtml(labels.finalTest)}</button>`}
-          </div>
-        </section>
-      </section>
-    `;
-    }
-    function n2LessonReadingItem(lesson) {
-        if (!lesson?.miniReadingId)
-            return null;
-        return state.n2Reading.find((item) => item.id === lesson.miniReadingId) || null;
-    }
-    function renderN2LessonMiniReading(lesson) {
-        const labels = n2Labels();
-        const item = n2LessonReadingItem(lesson);
-        if (!item)
-            return "";
-        return `
-      <section class="n5-panel">
-        <div>
-          <h2>${escapeHtml(labels.miniReadingTitle)}</h2>
-          <p>${escapeHtml(labels.miniReadingText)}</p>
-        </div>
-        ${renderN2ReadingCard(item, "reading")}
-      </section>
-    `;
-    }
-    function renderN2KanjiStudyCard(card, lesson, index) {
-        const labels = n2Labels();
-        const progress = getCardProgress(card.id);
-        const examples = n2CardExamples(card);
-        const hint = n2CardHint(card, examples[0]);
-        const written = Boolean(n2Course().writingPractice[card.kanji]);
-        const difficult = Boolean(n2Course().difficultKanji[card.kanji]);
-        return `
-      <article class="n5-kanji-card ${difficult ? "is-difficult" : ""}">
-        <div class="n5-kanji-topline">
-          <span class="pill">${escapeHtml(labels.step)} ${index + 1}</span>
-          <span class="pill">${escapeHtml(progress.state)}</span>
-        </div>
-        <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-        <h3>${escapeHtml(cardMeaning(card))}</h3>
-        <dl class="n5-readings">
-          ${renderKanjiReadingDefinition(card, "onyomi", labels.onyomi, card.onyomi)}
-          ${renderKanjiReadingDefinition(card, "kunyomi", labels.kunyomi, card.kunyomi || card.hiragana)}
-        </dl>
-        <div class="n5-word-list">
-          ${examples.map((example) => `
-            <p><b>${escapeHtml(example.word || card.kanji)}</b><span>${escapeHtml(displayHiragana(example.reading || ""))} · ${escapeHtml(exampleTranslation(example))}</span></p>
-          `).join("")}
-        </div>
-        <p class="n5-hint">${escapeHtml(hint)}</p>
-        ${renderN2CardSentence(card, lesson)}
-        <div class="textbook-actions">
-          <button class="btn primary" type="button" data-action="n2-srs" data-id="${escapeAttr(card.id)}" data-rating="good" data-source="lesson">${escapeHtml(labels.addToSrs)}</button>
-          <button class="btn success" type="button" data-action="n2-srs" data-id="${escapeAttr(card.id)}" data-rating="easy">${escapeHtml(labels.know)}</button>
-          <button class="btn warning" type="button" data-action="n2-srs" data-id="${escapeAttr(card.id)}" data-rating="again" data-source="lesson">${escapeHtml(labels.hard)}</button>
-          <button class="btn ghost" type="button" data-action="n2-writing-done" data-id="${escapeAttr(card.id)}">${escapeHtml(written ? labels.written : labels.markWritten)}</button>
-        </div>
-      </article>
-    `;
-    }
-    function renderN2CardSentence(card, lesson) {
-        const sentence = lesson.sentences.find((item) => item.jp.includes(card.kanji)) || lesson.sentences[0];
-        if (!sentence)
-            return "";
-        const grammar = (lesson.grammarFocus || []).find((item) => sentence.jp.includes(String(item).replace(/[“~〜].*/, ""))) || lesson.grammarFocus?.[0] || "";
-        return `
-      <div class="n5-card-sentence">
-        <strong>${escapeHtml(sentence.jp)}</strong>
-        <span>${escapeHtml(displayHiragana(sentence.reading || ""))}</span>
-        <small>${escapeHtml(localized({ ru: sentence.ru, en: sentence.en }))}</small>
-        ${grammar ? `<small>${escapeHtml(n2Labels().grammar)}: ${escapeHtml(grammar)}</small>` : ""}
-      </div>
-    `;
-    }
-    function renderN2LessonGrammar(lesson) {
-        const labels = n2Labels();
-        const grammarItems = (lesson.grammarFocus || []).map((pattern) => n2GrammarByPattern(pattern)).filter(Boolean).slice(0, 3);
-        if (!grammarItems.length)
-            return "";
-        return `
-      <section class="n5-panel n2-grammar-panel">
-        <div>
-          <h2>${escapeHtml(labels.miniGrammar)}</h2>
-          <p>${escapeHtml(labels.miniGrammarText)}</p>
-        </div>
-        <div class="n2-section-grid">
-          ${grammarItems.map((item) => `
-            <article class="n2-grammar-card">
-              <span class="pill">${escapeHtml(item.pattern)}</span>
-              <h3>${escapeHtml(localized(item.title))}</h3>
-              <p>${escapeHtml(localized(item.explanation))}</p>
-              ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
-              ${item.examples?.[0] ? `<div class="n5-card-sentence"><strong>${escapeHtml(item.examples[0].jp)}</strong><span>${escapeHtml(item.examples[0].reading || "")}</span><small>${escapeHtml(localized({ ru: item.examples[0].ru, en: item.examples[0].en }))}</small></div>` : ""}
-              <button class="btn ghost" type="button" data-action="n2-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(localizedGrammarAnswer(item))}">${escapeHtml(n2Course().completedGrammar[item.id] ? labels.completed : labels.markGrammar)}</button>
-            </article>
-          `).join("")}
-        </div>
-      </section>
-    `;
-    }
     function renderN2Exercise(exercise) {
         const labels = n2Labels();
         const result = n2ExerciseResult(exercise.id);
@@ -19663,283 +17944,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             ? labels.correctAnswer
             : `${labels.wrongAnswer}: ${exercise.answerLabel || exercise.answer}`;
         return `<p class="n5-feedback">${escapeHtml(text)}</p>`;
-    }
-    function renderN2ReviewPage(textbook) {
-        const labels = n2Labels();
-        const mode = n2Course().activeReviewMode || "due";
-        const cards = n2ReviewCards(mode);
-        return `
-      <section class="page textbooks-page n5-course-page n2-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N2 · ${escapeHtml(t("review"))}</p>
-            <h1>${escapeHtml(labels.reviewTitle)}</h1>
-            <p>${escapeHtml(labels.reviewDescription)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n2-overview">${escapeHtml(labels.backToN2)}</button>
-            <button class="btn ghost" type="button" data-action="n2-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-        <div class="jlpt-filter-bar" role="tablist" aria-label="N2 review modes">
-          ${(state.n2Exercises?.reviewModes || []).map((item) => `
-            <button class="btn ${mode === item.id ? "primary" : "ghost"}" type="button" data-action="n2-review" data-mode="${escapeAttr(item.id)}">${escapeHtml(localized(item.title))}</button>
-          `).join("")}
-        </div>
-        <div class="n5-kanji-grid">
-          ${cards.map((card, index) => renderN2ReviewCard(card, index)).join("") || `<article class="empty-state"><h3>${escapeHtml(labels.noReviewCards)}</h3></article>`}
-        </div>
-      </section>
-    `;
-    }
-    function renderN2ReviewCard(card, index) {
-        const labels = n2Labels();
-        const progress = getCardProgress(card.id);
-        return `
-      <article class="n5-kanji-card n5-review-card">
-        <div class="n5-kanji-topline">
-          <span class="pill">${index + 1}</span>
-          <span class="pill">${escapeHtml(progress.state)} · ${escapeHtml(formatDue(progress.dueAt))}</span>
-        </div>
-        <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-        <h3>${escapeHtml(cardMeaning(card))}</h3>
-        <p>${escapeHtml(n2CardExamples(card)[0]?.word || card.hiragana || "")} · ${escapeHtml(n2CardExamples(card)[0]?.reading || card.romaji || "")}</p>
-        <div class="textbook-actions">
-          <button class="btn success" type="button" data-action="n2-srs" data-id="${escapeAttr(card.id)}" data-rating="easy">${escapeHtml(labels.know)}</button>
-          <button class="btn warning" type="button" data-action="n2-srs" data-id="${escapeAttr(card.id)}" data-rating="again">${escapeHtml(labels.hard)}</button>
-        </div>
-      </article>
-    `;
-    }
-    function renderN2KanjiListPage(textbook) {
-        const labels = n2Labels();
-        const cards = n2AllCards();
-        return `
-      <section class="page textbooks-page n5-course-page n2-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N2 · 380</p>
-            <h1>${escapeHtml(labels.kanjiListTitle)}</h1>
-            <p>${escapeHtml(labels.kanjiListText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n2-overview">${escapeHtml(labels.backToN2)}</button>
-            <button class="btn" type="button" data-action="n2-review" data-mode="all">${escapeHtml(labels.reviewAll)}</button>
-          </div>
-        </div>
-        <div class="n5-kanji-grid n2-kanji-catalog">
-          ${cards.map((card, index) => `
-            <article class="n5-kanji-card">
-              <div class="n5-kanji-topline"><span class="pill">${index + 1}/380</span><span class="pill">${escapeHtml(getCardProgress(card.id).state)}</span></div>
-              <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-              <h3>${escapeHtml(cardMeaning(card))}</h3>
-              <p>${escapeHtml(n2CardExamples(card)[0]?.word || "")} · ${escapeHtml(n2CardExamples(card)[0]?.reading || "")}</p>
-              <div class="textbook-actions">
-                <button class="btn primary" type="button" data-action="n2-srs" data-id="${escapeAttr(card.id)}" data-rating="good">${escapeHtml(labels.addToSrs)}</button>
-              </div>
-            </article>
-          `).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN2GrammarPage(textbook) {
-        const labels = n2Labels();
-        return `
-      <section class="page textbooks-page n5-course-page n2-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N2 · Grammar</p>
-            <h1>${escapeHtml(labels.grammarTitle)}</h1>
-            <p>${escapeHtml(labels.grammarText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n2-overview">${escapeHtml(labels.backToN2)}</button>
-            <button class="btn ghost" type="button" data-action="n2-reading">${escapeHtml(labels.readingN2)}</button>
-          </div>
-        </div>
-        <div class="metric-grid">
-          ${renderMetric(labels.completedGrammar, `${Object.keys(n2Course().completedGrammar || {}).length}/${state.n2Grammar.length}`, labels.grammar, progressWidth(Object.keys(n2Course().completedGrammar || {}).length, state.n2Grammar.length))}
-          ${renderMetric(labels.questions, state.n2Grammar.length, labels.grammar, 100)}
-        </div>
-        <div class="n2-section-grid">
-          ${state.n2Grammar.map((item) => {
-            const result = n2Course().grammarResults?.[item.id];
-            return `
-              <article class="n2-grammar-card ${result ? (result.correct ? "is-correct" : "is-wrong") : ""}">
-                <span class="pill">${escapeHtml(item.order)} · ${escapeHtml(item.pattern)}</span>
-                <h3>${escapeHtml(localized(item.title))}</h3>
-                <p>${escapeHtml(localized(item.explanation))}</p>
-                ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
-                ${(item.examples || []).slice(0, 2).map((example) => `<div class="n5-card-sentence"><strong>${escapeHtml(example.jp)}</strong><span>${escapeHtml(displayHiragana(example.reading || ""))}</span><small>${escapeHtml(localized({ ru: example.ru, en: example.en }))}</small></div>`).join("")}
-                ${item.question ? `<h4>${escapeHtml(localized(item.question))}</h4>` : ""}
-                <div class="n5-option-grid">
-                  ${(localizedGrammarOptions(item).length ? localizedGrammarOptions(item) : [localizedGrammarAnswer(item)]).map((option) => `
-                    <button class="btn ${result?.selected === option ? (result.correct ? "success" : "warning") : "ghost"}" type="button" data-action="n2-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(option)}">${escapeHtml(option)}</button>
-                  `).join("")}
-                </div>
-                ${result ? `<p class="n5-feedback">${escapeHtml(result.correct ? labels.correctAnswer : `${labels.wrongAnswer}: ${localizedGrammarAnswer(item)}`)}</p>` : ""}
-              </article>
-            `;
-        }).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN2ReadingPage(textbook) {
-        const labels = n2Labels();
-        const viewedChanged = markJlptReadingViewed("N2", "n2_reading_page");
-        const seededChanged = seedReadingExerciseSrs("N2");
-        if (viewedChanged || seededChanged)
-            saveProgress();
-        return `
-      <section class="page textbooks-page n5-course-page n2-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N2 · Reading</p>
-            <h1>${escapeHtml(labels.readingTitle)}</h1>
-            <p>${escapeHtml(labels.readingText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n2-overview">${escapeHtml(labels.backToN2)}</button>
-            <button class="btn ghost" type="button" data-action="n2-listening">${escapeHtml(labels.listeningN2)}</button>
-          </div>
-        </div>
-        <div class="n2-section-grid">
-          ${state.n2Reading.map((item) => renderN2ReadingCard(item, "reading")).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN2ListeningPage(textbook) {
-        const labels = n2Labels();
-        return `
-      <section class="page textbooks-page n5-course-page n2-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N2 · Listening</p>
-            <h1>${escapeHtml(labels.listeningTitle)}</h1>
-            <p>${escapeHtml(labels.listeningText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n2-overview">${escapeHtml(labels.backToN2)}</button>
-            <button class="btn ghost" type="button" data-action="n2-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-        <div class="n2-section-grid">
-          ${state.n2Listening.map((item) => renderN2ReadingCard(item, "listening")).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN2ReadingCard(item, mode) {
-        const labels = n2Labels();
-        const completed = mode === "reading" ? n2Course().completedReading[item.id] : n2Course().completedListening[item.id];
-        const answerStore = mode === "reading" ? n2Course().readingAnswers : n2Course().listeningAnswers;
-        const action = mode === "reading" ? "n2-reading-complete" : "n2-listening-complete";
-        return `
-      <article class="n2-reading-card ${completed ? "is-correct" : ""}">
-        <span class="pill">${escapeHtml(localized(item.title))}</span>
-        ${Array.isArray(item.dialogue) ? `<div class="n5-sentence-list">${item.dialogue.map((line) => `<article><strong>${escapeHtml(line)}</strong></article>`).join("")}</div>` : `<p class="n2-jp-text">${escapeHtml(item.jp || "")}</p>`}
-        ${localized({ru:item.ru,en:item.en}) ? `<p>${escapeHtml(localized({ru:item.ru,en:item.en}))}</p>` : ""}
-        ${(item.questions || []).map((question, index) => {
-            const key = `${item.id}:${index}`;
-            const result = answerStore?.[key];
-            const options = Array.isArray(question.options) ? question.options : [];
-            return `
-            <div class="n2-question-block">
-              <h3>${escapeHtml(localized(question.prompt || item.question || {}))}</h3>
-              <div class="n5-option-grid">
-                ${options.map((option) => `<button class="btn ${result?.selected === option.value ? (result.correct ? "success" : "warning") : "ghost"}" type="button" data-action="${escapeAttr(action)}" data-id="${escapeAttr(item.id)}" data-question="${escapeAttr(index)}" data-value="${escapeAttr(option.value)}">${escapeHtml(localized(option.label || option))}</button>`).join("")}
-              </div>
-              ${result ? `<p class="n5-feedback">${escapeHtml(result.correct ? labels.correctAnswer : labels.wrongAnswer)}</p>` : ""}
-            </div>
-          `;
-        }).join("")}
-      </article>
-    `;
-    }
-    function renderN2FinalTestPage(textbook) {
-        const labels = n2Labels();
-        const config = state.n2FinalTest || {};
-        const questions = buildN2FinalQuestions();
-        const test = n2Course().finalTest;
-        const stats = finalTestQuestionStats(test, questions);
-        const answered = stats.answered;
-        const ready = stats.ready;
-        // AGGRESSIVE FIX for final test result display bug (same as N5):
-        if (test && typeof test.score === 'number' && test.score > 0 && test.totalQuestions > 0) {
-            const calc = Math.round((test.score / test.totalQuestions) * 100);
-            if (!test.percent || test.percent === 0 || test.percent !== calc) {
-                test.percent = calc;
-            }
-            if (!test.completedAt) {
-                test.completedAt = new Date().toISOString();
-            }
-            saveProgress();
-        }
-        const completed = Boolean(test.completedAt) || (typeof test.percent === "number" && test.percent > 0) || (typeof test.score === "number" && test.score > 0);
-        const displayPercent = (typeof test.percent === "number" && test.percent > 0) ? test.percent : (Number(test.score || 0) && test.totalQuestions ? Math.round((test.score / test.totalQuestions) * 100) : 0);
-        return `
-      <section class="page textbooks-page n5-course-page n2-course-page n5-final-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N2 · Final</p>
-            <h1>${escapeHtml(localized(config.title || {}))}</h1>
-            <p>${escapeHtml(localized(config.description || {}))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n2-overview">${escapeHtml(labels.backToN2)}</button>
-            <button class="btn" type="button" data-action="n2-final-reset">${escapeHtml(labels.resetTest)}</button>
-          </div>
-        </div>
-
-        <div class="metric-grid">
-          ${renderMetric(labels.questions, `${answered}/${questions.length}`, labels.finalTest, progressWidth(answered, questions.length))}
-          ${renderMetric(labels.score, completed || displayPercent > 0 ? `${displayPercent}%` : "—", `${config.passingPercent || 80}%`, completed || displayPercent > 0 ? displayPercent : 0)}
-          ${renderMetric(labels.mistakes, completed ? (test.mistakes || []).length : 0, labels.difficult, completed ? progressWidth((test.mistakes || []).length, questions.length) : 0)}
-        </div>
-
-        ${completed ? `
-          <section class="n5-result-panel ${test.passed ? "is-complete" : ""}">
-            <div>
-              <h2>${escapeHtml(test.passed ? labels.finalPassed : labels.finalNeedsReview)}</h2>
-              <p>${escapeHtml(test.passed ? labels.finalPassedText : labels.finalNeedsReviewText)}</p>
-            </div>
-            <button class="btn primary" type="button" data-action="n2-review" data-mode="difficult">${escapeHtml(labels.repeatMistakes)}</button>
-            ${renderJlptNextLevelButton("N2", "btn primary")}
-          </section>
-        ` : ""}
-
-        <div class="n5-exercise-list">
-          ${questions.map((question, index) => renderN2FinalQuestion(question, index)).join("")}
-        </div>
-        ${ready ? "" : `<p class="n5-feedback">${escapeHtml(lang() === "ru" ? "Ответь на все вопросы перед завершением теста." : "Answer all questions before finishing the test.")}</p>`}
-        <div class="n5-final-actions">
-          <button class="btn primary" type="button" data-action="n2-final-submit" ${state.finalTestBusy ? "disabled" : ""}>${escapeHtml(labels.submitFinal)}</button>
-          ${renderJlptNextLevelButton("N2", "btn ghost")}
-          <button class="btn ghost" type="button" data-action="n2-review" data-mode="all">${escapeHtml(labels.reviewAll)}</button>
-        </div>
-      </section>
-    `;
-    }
-    function renderN2FinalQuestion(question, index) {
-        const answer = n2Course().finalTest.answers?.[question.id];
-        const complete = Boolean(n2Course().finalTest.completedAt);
-        return `
-      <article class="n5-exercise-card ${complete ? (answer === question.answer ? "is-correct" : "is-wrong") : ""}">
-        <span class="pill">${index + 1} · ${escapeHtml(question.type)}</span>
-        <h3>${escapeHtml(question.prompt)}</h3>
-        <div class="n5-option-grid">
-          ${question.options.map((option) => {
-            const selectedOption = answer === option.value;
-            const answerOption = complete && option.value === question.answer;
-            return `<button class="btn ${answerOption ? "success" : selectedOption ? "primary" : "ghost"}" type="button" data-action="n2-final-answer" data-id="${escapeAttr(question.id)}" data-value="${escapeAttr(option.value)}">${escapeHtml(option.label)}</button>`;
-        }).join("")}
-        </div>
-        ${complete && answer !== question.answer ? `<p class="n5-feedback">${escapeHtml(n2Labels().wrongAnswer)}: ${escapeHtml(question.answerLabel)}</p>` : ""}
-      </article>
-    `;
     }
     function n2Labels() {
         return lang() === "ru"
@@ -20990,670 +18994,6 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function n2DomId(id) {
         return `n2-input-${String(id || "").replace(/[^a-z0-9_-]+/gi, "-")}`;
-    }
-    function renderN1CoursePage(textbook) {
-        state.activeTextbookLevel = "N1";
-        state.activeJlptLesson = "N1";
-        const course = ensureN1CourseProgress();
-        if (!course.opened) {
-            course.opened = true;
-            evaluateAchievements({ silent: true });
-            saveProgress();
-        }
-        const subroute = String(state.activeTextbookSubroute || "");
-        if (subroute === "final-test" || subroute === "final")
-            return renderN1FinalTestPage(textbook);
-        if (subroute === "review")
-            return renderN1ReviewPage(textbook);
-        if (subroute === "kanji")
-            return renderN1KanjiListPage(textbook);
-        if (subroute === "grammar")
-            return renderN1GrammarPage(textbook);
-        if (subroute === "reading")
-            return renderN1ReadingPage(textbook);
-        if (subroute === "listening")
-            return renderN1ListeningPage(textbook);
-        const lesson = n1LessonById(subroute);
-        if (lesson) {
-            n1Course().currentLessonId = lesson.id;
-            rememberJlptLessonVisit("N1", lesson.id, "n1_lesson_page");
-            markJlptLessonKanjiSeen("N1", lesson, "n1_lesson_page");
-            return renderN1LessonPage(textbook, lesson);
-        }
-        return renderN1OverviewPage(textbook);
-    }
-    function renderN1OverviewPage(textbook) {
-        const progress = n1ProgressSummary();
-        const labels = n1Labels();
-        const lessons = n1Lessons();
-        const current = n1CurrentLesson();
-        const meta = state.n1Meta || {};
-        const principle = localized(meta.principle || {});
-        return `
-      <section class="page textbooks-page n5-course-page n1-course-page">
-        <div class="section-head n5-course-head">
-          <div>
-            <p class="eyebrow">JLPT N1 · Flash Kanji</p>
-            <h1>${escapeHtml(labels.title)}</h1>
-            <p>${escapeHtml(localized(meta.description || textbook.description || {}))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="route" data-route="textbooks">${escapeHtml(labels.allTextbooks)}</button>
-            <a class="btn ghost" href="${escapeAttr(meta.pdfUrl || textbook.pdfUrl || textbook.pdfFile || "")}" download="flashkanji_N1_textbook_flashkanji_space.pdf" target="_blank" rel="noopener">${escapeHtml(labels.pdf)}</a>
-          </div>
-        </div>
-
-        <article class="n5-hero n1-hero">
-          <div class="n5-hero-copy">
-            <span class="pill">${escapeHtml(meta.kanjiCount || 1047)} ${escapeHtml(labels.kanji)} · ${escapeHtml(meta.grammarCount || state.n1Grammar.length || 142)} ${escapeHtml(labels.grammar)}</span>
-            <h2>${escapeHtml(labels.courseMap)}</h2>
-            <p>${escapeHtml(principle)}</p>
-            <div class="textbook-actions">
-              <a class="btn primary" href="#jlpt/n1/${escapeAttr(current?.id || "bulk-n1-01")}" data-action="n1-open-lesson" data-id="${escapeAttr(current?.id || "bulk-n1-01")}">${escapeHtml(labels.continue)}</a>
-              <button class="btn" type="button" data-action="n1-review" data-mode="due">${escapeHtml(labels.review)}</button>
-              <button class="btn ghost" type="button" data-action="n1-kanji">${escapeHtml(labels.openKanji)}</button>
-              <button class="btn ghost" type="button" data-action="n1-grammar">${escapeHtml(labels.grammarN1)}</button>
-              <button class="btn ghost" type="button" data-action="n1-reading">${escapeHtml(labels.readingN1)}</button>
-              <button class="btn ghost" type="button" data-action="n1-listening">${escapeHtml(labels.listeningN1)}</button>
-              <button class="btn ghost" type="button" data-action="n1-final">${escapeHtml(labels.finalTest)}</button>
-            </div>
-          </div>
-          ${renderMascot("eva", "happy", "lessonComplete", "n5-hero-mascot")}
-        </article>
-
-        <div class="metric-grid">
-          ${renderMetric(labels.studiedKanji, `${progress.studied}/${progress.total}`, labels.kanji, progressWidth(progress.studied, progress.total))}
-          ${renderMetric(labels.completedLessons, `${progress.completedLessons}/${lessons.length}`, labels.lessons, progressWidth(progress.completedLessons, lessons.length))}
-          ${renderMetric(labels.completedGrammar, `${progress.completedGrammar}/${state.n1Meta?.grammarCount || state.n1Grammar.length}`, labels.grammar, progressWidth(progress.completedGrammar, state.n1Meta?.grammarCount || state.n1Grammar.length))}
-          ${renderMetric(labels.completedReading, `${progress.completedReading}/${state.n1Meta?.readingCount || state.n1Reading.length}`, labels.readingN1, progressWidth(progress.completedReading, state.n1Meta?.readingCount || state.n1Reading.length))}
-          ${renderMetric(labels.completedListening, `${progress.completedListening}/${state.n1Meta?.listeningCount || state.n1Listening.length}`, labels.listeningN1, progressWidth(progress.completedListening, state.n1Meta?.listeningCount || state.n1Listening.length))}
-          ${renderMetric(labels.reviews, progress.reviews, labels.srs, progressWidth(progress.reviews, Math.max(progress.total, 1)))}
-        </div>
-
-        <section class="n5-panel n1-bridge">
-          <div>
-            <h2>${escapeHtml(labels.n5Bridge)}</h2>
-            <p>${escapeHtml(labels.n5BridgeText)}</p>
-          </div>
-          <div class="n1-bridge-grid">
-            ${((lang() === "en" && meta.n5BridgeEn?.length ? meta.n5BridgeEn : meta.n5Bridge) || []).map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
-          </div>
-          <div class="textbook-actions">
-            <button class="btn ghost" type="button" data-action="n2-overview">${escapeHtml(labels.reviewN5Base)}</button>
-          </div>
-        </section>
-
-        <section class="n5-panel">
-          <div>
-            <h2>${escapeHtml(labels.lessonsTitle)}</h2>
-            <p>${escapeHtml(labels.lessonsDescription)}</p>
-          </div>
-          <div class="n5-lesson-grid">
-            ${lessons.map((lesson) => renderN1LessonTile(lesson)).join("")}
-          </div>
-        </section>
-
-        <section class="n5-panel n5-review-plan">
-          <div>
-            <h2>${escapeHtml(labels.reviewPlan)}</h2>
-            <p>${escapeHtml(localized((state.n1Textbook?.textbook || {}).recommendedCycle || meta.recommendedCycle || {}))}</p>
-          </div>
-          <div class="n5-plan-row">
-            ${(meta.reviewPlan || []).map((item) => `<span class="pill">${escapeHtml(labels.day)} ${escapeHtml(item.day)} · ${escapeHtml(localized(item.label || {}))}</span>`).join("")}
-          </div>
-        </section>
-
-        ${renderJlptReadingBlock("N1")}
-      </section>
-    `;
-    }
-    function renderN1LessonTile(lesson) {
-        const status = n1LessonStatus(lesson.id);
-        const labels = n1Labels();
-        let learned = lesson.kanji.filter((kanji) => n1Course().studiedKanji[kanji]).length;
-        if (status === "completed") {
-            learned = lesson.kanji.length;
-        }
-        return `
-      <a class="n5-lesson-tile ${status}" href="#jlpt/n1/${escapeAttr(lesson.id)}" data-action="n1-open-lesson" data-id="${escapeAttr(lesson.id)}">
-        <span class="pill">${escapeHtml(labels.lesson)} ${lesson.order}</span>
-        <h3>${escapeHtml(localized(lesson.title))}</h3>
-        <p>${escapeHtml(localized(lesson.goal))}</p>
-        <div class="n5-kanji-strip n1-kanji-strip">${lesson.kanji.map((kanji) => `<b>${escapeHtml(kanji)}</b>`).join("")}</div>
-        <div class="achievement-progress" aria-label="${escapeAttr(`${learned}/${lesson.kanji.length}`)}"><i style="width:${progressWidth(learned, lesson.kanji.length)}%"></i></div>
-        <small>${escapeHtml(learned)}/${escapeHtml(lesson.kanji.length)} · ${escapeHtml(n1LessonStatusLabel(status))}</small>
-      </a>
-    `;
-    }
-    function renderN1LessonPage(textbook, lesson) {
-        const labels = n1Labels();
-        const cards = n1CardsForLesson(lesson);
-        const exercises = buildN1LessonExercises(lesson);
-        const status = n1LessonStatus(lesson.id);
-        const study = jlptLessonStudySession("N1", lesson, cards);
-        let complete = status === "completed";
-        // Local session isLessonCompleted (never resets in this page load). Combined with persisted for lock.
-        const n1SessKey = `n1:${lesson.id}`;
-        if (sessionCompletedLessons.has(n1SessKey))
-            complete = true;
-        const isLessonCompleted = complete; // explicit name per requirements. If true => button must be disabled + no complete calls possible.
-        const correct = exercises.filter((exercise) => n1ExerciseResult(exercise.id)?.correct).length;
-        const allExercisesCorrect = exercises.length > 0 && correct === exercises.length;
-        const studiedCount = cards.filter((card) => n1Course().studiedKanji[card.kanji]).length;
-        const totalKanji = lesson.kanji.length;
-        const allKanjiStudied = studiedCount >= totalKanji;
-        const readyToComplete = !complete && allExercisesCorrect && allKanjiStudied;
-        const difficult = lesson.kanji.filter((kanji) => n1Course().difficultKanji[kanji]).join(" · ");
-        const nextLesson = n1Lessons().find((item) => item.order === lesson.order + 1);
-        const miniReadingItem = n1LessonReadingItem(lesson);
-        const miniReadingComplete = miniReadingItem ? Boolean(n1Course().completedReading[miniReadingItem.id]) : false;
-        const playerId = jlptLessonStudySectionId("N1", lesson.id, "player");
-        const testId = jlptLessonStudySectionId("N1", lesson.id, "test");
-        return `
-      <section class="page textbooks-page n5-course-page n1-course-page n5-lesson-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N1 · ${escapeHtml(labels.lesson)} ${lesson.order}/53</p>
-            <h1>${escapeHtml(localized(lesson.title))}</h1>
-            <p>${escapeHtml(localized(lesson.goal))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n1-overview">${escapeHtml(labels.backToN1)}</button>
-            <button class="btn" type="button" data-action="n1-review" data-mode="difficult">${escapeHtml(labels.difficult)}</button>
-            <button class="btn ghost" type="button" data-action="n1-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-
-        <article class="n5-lesson-summary">
-          <div>
-            <span class="pill">${escapeHtml(localized(lesson.theme))}</span>
-            <h2>${escapeHtml(labels.lessonChain)}</h2>
-            <p>${escapeHtml(labels.lessonChainText)}</p>
-            <div class="tag-row">
-              <span class="pill">${escapeHtml(labels.duration)}: ${escapeHtml(lesson.durationMinutes || 30)} ${escapeHtml(labels.minutes)}</span>
-              ${lesson.grammarFocus.map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join("")}
-            </div>
-          </div>
-          <div class="mini-stat-row">
-            ${renderMetric(labels.studiedKanji, `${Math.min(study.answeredCount, lesson.kanji.length)}/${lesson.kanji.length}`, labels.kanji, progressWidth(study.answeredCount, lesson.kanji.length))}
-            ${renderMetric(labels.exercises, `${correct}/${exercises.length}`, labels.correct, progressWidth(correct, exercises.length))}
-          </div>
-        </article>
-
-        ${renderJlptLessonStudyPlayer("N1", lesson, cards, labels, {
-            playerId,
-            answerAction: "jlpt-lesson-answer",
-            examples: (card) => n1CardExamples(card),
-            sentence: (card) => renderN1CardSentence(card, lesson)
-        })}
-
-        ${renderN1LessonGrammar(lesson)}
-
-        ${renderN1LessonMiniReading(lesson)}
-
-        <section class="n5-panel">
-          <div>
-            <h2>${escapeHtml(labels.sentences)}</h2>
-            <p>${escapeHtml(labels.sentencesText)}</p>
-          </div>
-          <div class="n5-sentence-list">
-            ${lesson.sentences.map((sentence) => `
-              <article>
-                <strong>${escapeHtml(sentence.jp)}</strong>
-                <span>${escapeHtml(displayHiragana(sentence.reading || ""))}</span>
-                <small>${escapeHtml(localized({ ru: sentence.ru, en: sentence.en }))}</small>
-              </article>
-            `).join("")}
-          </div>
-        </section>
-
-        <section class="n5-panel" id="${escapeAttr(testId)}">
-          <div>
-            <h2>${escapeHtml(labels.exercises)}</h2>
-            <p>${escapeHtml(labels.exercisesText)}</p>
-          </div>
-          <div class="n5-exercise-list">
-            ${exercises.map((exercise) => renderN1Exercise(exercise)).join("")}
-          </div>
-        </section>
-
-        <section class="n5-result-panel ${complete ? "is-complete" : ""}">
-          <div>
-            <h2>${escapeHtml(complete ? labels.lessonComplete : labels.lessonResult)}</h2>
-            <p>${escapeHtml(complete ? labels.lessonCompleteText : labels.lessonResultText)}</p>
-            <div class="tag-row">
-              <span class="pill">${escapeHtml(labels.studiedKanji)}: ${cards.filter((card) => n1Course().studiedKanji[card.kanji]).length}/${lesson.kanji.length}</span>
-              <span class="pill">${escapeHtml(labels.correct)}: ${correct}/${exercises.length}</span>
-              ${miniReadingItem ? `<span class="pill">${escapeHtml(labels.miniReadingTitle)}: ${escapeHtml(miniReadingComplete ? labels.completed : labels.none)}</span>` : ""}
-              <span class="pill">${escapeHtml(labels.difficult)}: ${escapeHtml(difficult || labels.none)}</span>
-            </div>
-            ${!complete && !readyToComplete ? `<p class="n5-feedback">${escapeHtml(lang() === "ru" ? "Завершите все кандзи и упражнения урока." : "Complete all kanji and exercises in the lesson.")}</p>` : ""}
-          </div>
-          <div class="actions">
-            <button class="btn primary" type="button" data-action="n1-complete-lesson" data-id="${escapeAttr(lesson.id)}" ${(isLessonCompleted || !readyToComplete) ? 'disabled' : ''}>${escapeHtml(isLessonCompleted ? (lang() === "ru" ? "Урок завершён" : "Lesson completed") : labels.completeLesson)}</button>
-            <button class="btn" type="button" data-action="n1-review" data-mode="difficult">${escapeHtml(labels.repeatMistakes)}</button>
-            ${nextLesson ? `<a class="btn ghost" href="#jlpt/n1/${escapeAttr(nextLesson.id)}" data-action="n1-open-lesson" data-id="${escapeAttr(nextLesson.id)}">${escapeHtml(labels.nextLesson)}</a>` : `<button class="btn ghost" type="button" data-action="n1-final">${escapeHtml(labels.finalTest)}</button>`}
-          </div>
-        </section>
-      </section>
-    `;
-    }
-    function n1LessonReadingItem(lesson) {
-        if (!lesson?.miniReadingId)
-            return null;
-        return state.n1Reading.find((item) => item.id === lesson.miniReadingId) || null;
-    }
-    function renderN1LessonMiniReading(lesson) {
-        const labels = n1Labels();
-        const item = n1LessonReadingItem(lesson);
-        if (!item)
-            return "";
-        return `
-      <section class="n5-panel">
-        <div>
-          <h2>${escapeHtml(labels.miniReadingTitle)}</h2>
-          <p>${escapeHtml(labels.miniReadingText)}</p>
-        </div>
-        ${renderN1ReadingCard(item, "reading")}
-      </section>
-    `;
-    }
-    function renderN1KanjiStudyCard(card, lesson, index) {
-        const labels = n1Labels();
-        const progress = getCardProgress(card.id);
-        const examples = n1CardExamples(card);
-        const hint = n1CardHint(card, examples[0]);
-        const written = Boolean(n1Course().writingPractice[card.kanji]);
-        const difficult = Boolean(n1Course().difficultKanji[card.kanji]);
-        return `
-      <article class="n5-kanji-card ${difficult ? "is-difficult" : ""}">
-        <div class="n5-kanji-topline">
-          <span class="pill">${escapeHtml(labels.step)} ${index + 1}</span>
-          <span class="pill">${escapeHtml(progress.state)}</span>
-        </div>
-        <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-        <h3>${escapeHtml(cardMeaning(card))}</h3>
-        <dl class="n5-readings">
-          ${renderKanjiReadingDefinition(card, "onyomi", labels.onyomi, card.onyomi)}
-          ${renderKanjiReadingDefinition(card, "kunyomi", labels.kunyomi, card.kunyomi || card.hiragana)}
-        </dl>
-        <div class="n5-word-list">
-          ${examples.map((example) => `
-            <p><b>${escapeHtml(example.word || card.kanji)}</b><span>${escapeHtml(displayHiragana(example.reading || ""))} · ${escapeHtml(exampleTranslation(example))}</span></p>
-          `).join("")}
-        </div>
-        <p class="n5-hint">${escapeHtml(hint)}</p>
-        ${renderN1CardSentence(card, lesson)}
-        <div class="textbook-actions">
-          <button class="btn primary" type="button" data-action="n1-srs" data-id="${escapeAttr(card.id)}" data-rating="good" data-source="lesson">${escapeHtml(labels.addToSrs)}</button>
-          <button class="btn success" type="button" data-action="n1-srs" data-id="${escapeAttr(card.id)}" data-rating="easy">${escapeHtml(labels.know)}</button>
-          <button class="btn warning" type="button" data-action="n1-srs" data-id="${escapeAttr(card.id)}" data-rating="again" data-source="lesson">${escapeHtml(labels.hard)}</button>
-          <button class="btn ghost" type="button" data-action="n1-writing-done" data-id="${escapeAttr(card.id)}">${escapeHtml(written ? labels.written : labels.markWritten)}</button>
-        </div>
-      </article>
-    `;
-    }
-    function renderN1CardSentence(card, lesson) {
-        const sentence = lesson.sentences.find((item) => item.jp.includes(card.kanji)) || lesson.sentences[0];
-        if (!sentence)
-            return "";
-        const grammar = (lesson.grammarFocus || []).find((item) => sentence.jp.includes(String(item).replace(/[“~〜].*/, ""))) || lesson.grammarFocus?.[0] || "";
-        return `
-      <div class="n5-card-sentence">
-        <strong>${escapeHtml(sentence.jp)}</strong>
-        <span>${escapeHtml(displayHiragana(sentence.reading || ""))}</span>
-        <small>${escapeHtml(localized({ ru: sentence.ru, en: sentence.en }))}</small>
-        ${grammar ? `<small>${escapeHtml(n1Labels().grammar)}: ${escapeHtml(grammar)}</small>` : ""}
-      </div>
-    `;
-    }
-    function renderN1LessonGrammar(lesson) {
-        const labels = n1Labels();
-        const grammarItems = (lesson.grammarFocus || []).map((pattern) => n1GrammarByPattern(pattern)).filter(Boolean).slice(0, 3);
-        if (!grammarItems.length)
-            return "";
-        return `
-      <section class="n5-panel n1-grammar-panel">
-        <div>
-          <h2>${escapeHtml(labels.miniGrammar)}</h2>
-          <p>${escapeHtml(labels.miniGrammarText)}</p>
-        </div>
-        <div class="n1-section-grid">
-          ${grammarItems.map((item) => `
-            <article class="n1-grammar-card">
-              <span class="pill">${escapeHtml(item.pattern)}</span>
-              <h3>${escapeHtml(localized(item.title))}</h3>
-              <p>${escapeHtml(localized(item.explanation))}</p>
-              ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
-              ${item.examples?.[0] ? `<div class="n5-card-sentence"><strong>${escapeHtml(item.examples[0].jp)}</strong><span>${escapeHtml(item.examples[0].reading || "")}</span><small>${escapeHtml(localized({ ru: item.examples[0].ru, en: item.examples[0].en }))}</small></div>` : ""}
-              <button class="btn ghost" type="button" data-action="n1-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(localizedGrammarAnswer(item))}">${escapeHtml(n1Course().completedGrammar[item.id] ? labels.completed : labels.markGrammar)}</button>
-            </article>
-          `).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN1Exercise(exercise) {
-        const labels = n1Labels();
-        const result = n1ExerciseResult(exercise.id);
-        const className = result ? (result.correct ? "is-correct" : "is-wrong") : "";
-        const reviewLocked = state.route === "review" && isReviewExerciseActive("N1", exercise.id) && Boolean(result);
-        if (exercise.type === "active-recall") {
-            return `
-        <article class="n5-exercise-card ${className}">
-          <span class="pill">${escapeHtml(localized(exercise.title))}</span>
-          <h3>${escapeHtml(exercise.prompt)}</h3>
-          <div class="n5-input-row">
-            <input id="${escapeAttr(n1DomId(exercise.id))}" type="text" maxlength="3" autocomplete="off" value="${escapeAttr(result?.selected || "")}" aria-label="${escapeAttr(localized(exercise.title))}" ${reviewLocked ? "disabled" : ""} />
-            <button class="btn primary" type="button" data-action="n1-check-input" data-id="${escapeAttr(exercise.id)}" ${reviewLocked ? "disabled" : ""}>${escapeHtml(labels.check)}</button>
-            <button class="btn ghost" type="button" data-action="n1-answer" data-id="${escapeAttr(exercise.id)}" data-value="" ${reviewLocked ? "disabled" : ""}>${escapeHtml(labels.showAnswer)}</button>
-          </div>
-          ${renderN1ExerciseFeedback(exercise, result)}
-        </article>
-      `;
-        }
-        return `
-      <article class="n5-exercise-card ${className}">
-        <span class="pill">${escapeHtml(localized(exercise.title))}</span>
-        <h3>${escapeHtml(exercise.prompt)}</h3>
-        <div class="n5-option-grid">
-            ${orderedTextbookExerciseOptions("N1", exercise).map((option) => {
-            const selectedOption = result?.selected === option.value;
-            const answerOption = result && option.value === exercise.answer;
-            return `<button class="btn ${answerOption ? "success" : selectedOption ? "warning" : "ghost"}" type="button" data-action="n1-answer" data-id="${escapeAttr(exercise.id)}" data-value="${escapeAttr(option.value)}" ${reviewLocked ? "disabled" : ""}>${escapeHtml(option.label)}</button>`;
-        }).join("")}
-        </div>
-        ${renderN1ExerciseFeedback(exercise, result)}
-      </article>
-    `;
-    }
-    function renderN1ExerciseFeedback(exercise, result) {
-        if (!result)
-            return "";
-        const labels = n1Labels();
-        const text = result.correct
-            ? labels.correctAnswer
-            : `${labels.wrongAnswer}: ${exercise.answerLabel || exercise.answer}`;
-        return `<p class="n5-feedback">${escapeHtml(text)}</p>`;
-    }
-    function renderN1ReviewPage(textbook) {
-        const labels = n1Labels();
-        const mode = n1Course().activeReviewMode || "due";
-        const cards = n1ReviewCards(mode);
-        return `
-      <section class="page textbooks-page n5-course-page n1-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N1 · ${escapeHtml(t("review"))}</p>
-            <h1>${escapeHtml(labels.reviewTitle)}</h1>
-            <p>${escapeHtml(labels.reviewDescription)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n1-overview">${escapeHtml(labels.backToN1)}</button>
-            <button class="btn ghost" type="button" data-action="n1-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-        <div class="jlpt-filter-bar" role="tablist" aria-label="N1 review modes">
-          ${(state.n1Exercises?.reviewModes || []).map((item) => `
-            <button class="btn ${mode === item.id ? "primary" : "ghost"}" type="button" data-action="n1-review" data-mode="${escapeAttr(item.id)}">${escapeHtml(localized(item.title))}</button>
-          `).join("")}
-        </div>
-        <div class="n5-kanji-grid">
-          ${cards.map((card, index) => renderN1ReviewCard(card, index)).join("") || `<article class="empty-state"><h3>${escapeHtml(labels.noReviewCards)}</h3></article>`}
-        </div>
-      </section>
-    `;
-    }
-    function renderN1ReviewCard(card, index) {
-        const labels = n1Labels();
-        const progress = getCardProgress(card.id);
-        return `
-      <article class="n5-kanji-card n5-review-card">
-        <div class="n5-kanji-topline">
-          <span class="pill">${index + 1}</span>
-          <span class="pill">${escapeHtml(progress.state)} · ${escapeHtml(formatDue(progress.dueAt))}</span>
-        </div>
-        <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-        <h3>${escapeHtml(cardMeaning(card))}</h3>
-        <p>${escapeHtml(n1CardExamples(card)[0]?.word || card.hiragana || "")} · ${escapeHtml(n1CardExamples(card)[0]?.reading || card.romaji || "")}</p>
-        <div class="textbook-actions">
-          <button class="btn success" type="button" data-action="n1-srs" data-id="${escapeAttr(card.id)}" data-rating="easy">${escapeHtml(labels.know)}</button>
-          <button class="btn warning" type="button" data-action="n1-srs" data-id="${escapeAttr(card.id)}" data-rating="again">${escapeHtml(labels.hard)}</button>
-        </div>
-      </article>
-    `;
-    }
-    function renderN1KanjiListPage(textbook) {
-        const labels = n1Labels();
-        const cards = n1AllCards();
-        const visibleCards = cards.slice(0, 160);
-        return `
-      <section class="page textbooks-page n5-course-page n1-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N1 · ${escapeHtml(cards.length || 1047)}</p>
-            <h1>${escapeHtml(labels.kanjiListTitle)}</h1>
-            <p>${escapeHtml(labels.kanjiListText)}</p>
-            <p class="muted">${escapeHtml(labels.kanjiListLimit.replace("{shown}", visibleCards.length).replace("{total}", cards.length || 1047))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n1-overview">${escapeHtml(labels.backToN1)}</button>
-            <button class="btn" type="button" data-action="n1-review" data-mode="all">${escapeHtml(labels.reviewAll)}</button>
-          </div>
-        </div>
-        <div class="n5-kanji-grid n1-kanji-catalog">
-          ${visibleCards.map((card, index) => `
-            <article class="n5-kanji-card">
-              <div class="n5-kanji-topline"><span class="pill">${index + 1}/${cards.length}</span><span class="pill">${escapeHtml(getCardProgress(card.id).state)}</span></div>
-              <div class="n5-big-kanji">${escapeHtml(card.kanji)}</div>
-              <h3>${escapeHtml(cardMeaning(card))}</h3>
-              <p>${escapeHtml(n1CardExamples(card)[0]?.word || "")} · ${escapeHtml(n1CardExamples(card)[0]?.reading || "")}</p>
-              <div class="textbook-actions">
-                <button class="btn primary" type="button" data-action="n1-srs" data-id="${escapeAttr(card.id)}" data-rating="good">${escapeHtml(labels.addToSrs)}</button>
-              </div>
-            </article>
-          `).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN1GrammarPage(textbook) {
-        const labels = n1Labels();
-        return `
-      <section class="page textbooks-page n5-course-page n1-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N1 · Grammar</p>
-            <h1>${escapeHtml(labels.grammarTitle)}</h1>
-            <p>${escapeHtml(labels.grammarText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n1-overview">${escapeHtml(labels.backToN1)}</button>
-            <button class="btn ghost" type="button" data-action="n1-reading">${escapeHtml(labels.readingN1)}</button>
-          </div>
-        </div>
-        <div class="metric-grid">
-          ${renderMetric(labels.completedGrammar, `${Object.keys(n1Course().completedGrammar || {}).length}/${state.n1Grammar.length}`, labels.grammar, progressWidth(Object.keys(n1Course().completedGrammar || {}).length, state.n1Grammar.length))}
-          ${renderMetric(labels.questions, state.n1Grammar.length, labels.grammar, 100)}
-        </div>
-        <div class="n1-section-grid">
-          ${state.n1Grammar.map((item) => {
-            const result = n1Course().grammarResults?.[item.id];
-            return `
-              <article class="n1-grammar-card ${result ? (result.correct ? "is-correct" : "is-wrong") : ""}">
-                <span class="pill">${escapeHtml(item.order)} · ${escapeHtml(item.pattern)}</span>
-                <h3>${escapeHtml(localized(item.title))}</h3>
-                <p>${escapeHtml(localized(item.explanation))}</p>
-                ${item.formula ? `<code>${escapeHtml(lang() === "en" ? item.formulaEn || item.formula : item.formula)}</code>` : ""}
-                ${(item.examples || []).slice(0, 2).map((example) => `<div class="n5-card-sentence"><strong>${escapeHtml(example.jp)}</strong><span>${escapeHtml(displayHiragana(example.reading || ""))}</span><small>${escapeHtml(localized({ ru: example.ru, en: example.en }))}</small></div>`).join("")}
-                ${item.question ? `<h4>${escapeHtml(localized(item.question))}</h4>` : ""}
-                <div class="n5-option-grid">
-                  ${(localizedGrammarOptions(item).length ? localizedGrammarOptions(item) : [localizedGrammarAnswer(item)]).map((option) => `
-                    <button class="btn ${result?.selected === option ? (result.correct ? "success" : "warning") : "ghost"}" type="button" data-action="n1-grammar-complete" data-id="${escapeAttr(item.id)}" data-value="${escapeAttr(option)}">${escapeHtml(option)}</button>
-                  `).join("")}
-                </div>
-                ${result ? `<p class="n5-feedback">${escapeHtml(result.correct ? labels.correctAnswer : `${labels.wrongAnswer}: ${localizedGrammarAnswer(item)}`)}</p>` : ""}
-              </article>
-            `;
-        }).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN1ReadingPage(textbook) {
-        const labels = n1Labels();
-        const viewedChanged = markJlptReadingViewed("N1", "n1_reading_page");
-        const seededChanged = seedReadingExerciseSrs("N1");
-        if (viewedChanged || seededChanged)
-            saveProgress();
-        return `
-      <section class="page textbooks-page n5-course-page n1-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N1 · Reading</p>
-            <h1>${escapeHtml(labels.readingTitle)}</h1>
-            <p>${escapeHtml(labels.readingText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n1-overview">${escapeHtml(labels.backToN1)}</button>
-            <button class="btn ghost" type="button" data-action="n1-listening">${escapeHtml(labels.listeningN1)}</button>
-          </div>
-        </div>
-        <div class="n1-section-grid">
-          ${state.n1Reading.map((item) => renderN1ReadingCard(item, "reading")).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN1ListeningPage(textbook) {
-        const labels = n1Labels();
-        return `
-      <section class="page textbooks-page n5-course-page n1-course-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N1 · Listening</p>
-            <h1>${escapeHtml(labels.listeningTitle)}</h1>
-            <p>${escapeHtml(labels.listeningText)}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n1-overview">${escapeHtml(labels.backToN1)}</button>
-            <button class="btn ghost" type="button" data-action="n1-final">${escapeHtml(labels.finalTest)}</button>
-          </div>
-        </div>
-        <div class="n1-section-grid">
-          ${state.n1Listening.map((item) => renderN1ReadingCard(item, "listening")).join("")}
-        </div>
-      </section>
-    `;
-    }
-    function renderN1ReadingCard(item, mode) {
-        const labels = n1Labels();
-        const completed = mode === "reading" ? n1Course().completedReading[item.id] : n1Course().completedListening[item.id];
-        const answerStore = mode === "reading" ? n1Course().readingAnswers : n1Course().listeningAnswers;
-        const action = mode === "reading" ? "n1-reading-complete" : "n1-listening-complete";
-        return `
-      <article class="n1-reading-card ${completed ? "is-correct" : ""}">
-        <span class="pill">${escapeHtml(localized(item.title))}</span>
-        ${Array.isArray(item.dialogue) ? `<div class="n5-sentence-list">${item.dialogue.map((line) => `<article><strong>${escapeHtml(line)}</strong></article>`).join("")}</div>` : `<p class="n1-jp-text">${escapeHtml(item.jp || "")}</p>`}
-        ${localized({ru:item.ru,en:item.en}) ? `<p>${escapeHtml(localized({ru:item.ru,en:item.en}))}</p>` : ""}
-        ${(item.questions || []).map((question, index) => {
-            const key = `${item.id}:${index}`;
-            const result = answerStore?.[key];
-            const options = Array.isArray(question.options) ? question.options : [];
-            return `
-            <div class="n1-question-block">
-              <h3>${escapeHtml(localized(question.prompt || item.question || {}))}</h3>
-              <div class="n5-option-grid">
-                ${options.map((option) => `<button class="btn ${result?.selected === option.value ? (result.correct ? "success" : "warning") : "ghost"}" type="button" data-action="${escapeAttr(action)}" data-id="${escapeAttr(item.id)}" data-question="${escapeAttr(index)}" data-value="${escapeAttr(option.value)}">${escapeHtml(localized(option.label || option))}</button>`).join("")}
-              </div>
-              ${result ? `<p class="n5-feedback">${escapeHtml(result.correct ? labels.correctAnswer : labels.wrongAnswer)}</p>` : ""}
-            </div>
-          `;
-        }).join("")}
-      </article>
-    `;
-    }
-    function renderN1FinalTestPage(textbook) {
-        const labels = n1Labels();
-        const config = state.n1FinalTest || {};
-        const questions = buildN1FinalQuestions();
-        const test = n1Course().finalTest;
-        const stats = finalTestQuestionStats(test, questions);
-        const answered = stats.answered;
-        const ready = stats.ready;
-        // AGGRESSIVE FIX for final test result display bug (same as N5):
-        if (test && typeof test.score === 'number' && test.score > 0 && test.totalQuestions > 0) {
-            const calc = Math.round((test.score / test.totalQuestions) * 100);
-            if (!test.percent || test.percent === 0 || test.percent !== calc) {
-                test.percent = calc;
-            }
-            if (!test.completedAt) {
-                test.completedAt = new Date().toISOString();
-            }
-            saveProgress();
-        }
-        const completed = Boolean(test.completedAt) || (typeof test.percent === "number" && test.percent > 0) || (typeof test.score === "number" && test.score > 0);
-        const displayPercent = (typeof test.percent === "number" && test.percent > 0) ? test.percent : (Number(test.score || 0) && test.totalQuestions ? Math.round((test.score / test.totalQuestions) * 100) : 0);
-        return `
-      <section class="page textbooks-page n5-course-page n1-course-page n5-final-page">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">JLPT N1 · Final</p>
-            <h1>${escapeHtml(localized(config.title || {}))}</h1>
-            <p>${escapeHtml(localized(config.description || {}))}</p>
-          </div>
-          <div class="actions">
-            <button class="btn ghost" type="button" data-action="n1-overview">${escapeHtml(labels.backToN1)}</button>
-            <button class="btn" type="button" data-action="n1-final-reset">${escapeHtml(labels.resetTest)}</button>
-          </div>
-        </div>
-
-        <div class="metric-grid">
-          ${renderMetric(labels.questions, `${answered}/${questions.length}`, labels.finalTest, progressWidth(answered, questions.length))}
-          ${renderMetric(labels.score, completed || displayPercent > 0 ? `${displayPercent}%` : "—", `${config.passingPercent || 80}%`, completed || displayPercent > 0 ? displayPercent : 0)}
-          ${renderMetric(labels.mistakes, completed ? (test.mistakes || []).length : 0, labels.difficult, completed ? progressWidth((test.mistakes || []).length, questions.length) : 0)}
-        </div>
-
-        ${completed ? `
-          <section class="n5-result-panel ${test.passed ? "is-complete" : ""}">
-            <div>
-              <h2>${escapeHtml(test.passed ? labels.finalPassed : labels.finalNeedsReview)}</h2>
-              <p>${escapeHtml(test.passed ? labels.finalPassedText : labels.finalNeedsReviewText)}</p>
-            </div>
-            <button class="btn primary" type="button" data-action="n1-review" data-mode="difficult">${escapeHtml(labels.repeatMistakes)}</button>
-            ${renderJlptNextLevelButton("N1", "btn primary")}
-          </section>
-        ` : ""}
-
-        <div class="n5-exercise-list">
-          ${questions.map((question, index) => renderN1FinalQuestion(question, index)).join("")}
-        </div>
-        ${ready ? "" : `<p class="n5-feedback">${escapeHtml(lang() === "ru" ? "Ответь на все вопросы перед завершением теста." : "Answer all questions before finishing the test.")}</p>`}
-        <div class="n5-final-actions">
-          <button class="btn primary" type="button" data-action="n1-final-submit" ${state.finalTestBusy ? "disabled" : ""}>${escapeHtml(labels.submitFinal)}</button>
-          ${renderJlptNextLevelButton("N1", "btn ghost")}
-          <button class="btn ghost" type="button" data-action="n1-review" data-mode="all">${escapeHtml(labels.reviewAll)}</button>
-        </div>
-      </section>
-    `;
-    }
-    function renderN1FinalQuestion(question, index) {
-        const answer = n1Course().finalTest.answers?.[question.id];
-        const complete = Boolean(n1Course().finalTest.completedAt);
-        return `
-      <article class="n5-exercise-card ${complete ? (answer === question.answer ? "is-correct" : "is-wrong") : ""}">
-        <span class="pill">${index + 1} · ${escapeHtml(question.type)}</span>
-        <h3>${escapeHtml(question.prompt)}</h3>
-        <div class="n5-option-grid">
-          ${question.options.map((option) => {
-            const selectedOption = answer === option.value;
-            const answerOption = complete && option.value === question.answer;
-            return `<button class="btn ${answerOption ? "success" : selectedOption ? "primary" : "ghost"}" type="button" data-action="n1-final-answer" data-id="${escapeAttr(question.id)}" data-value="${escapeAttr(option.value)}">${escapeHtml(option.label)}</button>`;
-        }).join("")}
-        </div>
-        ${complete && answer !== question.answer ? `<p class="n5-feedback">${escapeHtml(n1Labels().wrongAnswer)}: ${escapeHtml(question.answerLabel)}</p>` : ""}
-      </article>
-    `;
     }
     function n1Labels() {
         return lang() === "ru"
@@ -27716,21 +25056,46 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return [...reviewBacklogCache.items.values()];
     }
     function scheduleReviewDueRefresh() {
-        window.clearTimeout(reviewDueTimer);
-        if (!state.progress) return;
+        if (!state.progress) {
+            window.clearTimeout(reviewDueTimer);
+            reviewDueTimer = 0;
+            reviewDueDeadline = Infinity;
+            return;
+        }
+        const now = Date.now();
+        if (reviewDueTimer && reviewDueDeadline <= now) {
+            // A save/render can run after a due deadline but before its timer callback
+            // (e.g. background throttling or a suspended tab). Do not cancel that
+            // alarm while scanning only future dates. Queue exactly one deferred
+            // invalidation as insurance; the timer/visibility handler may run first.
+            if (!reviewDueRefreshQueued) {
+                reviewDueRefreshQueued = true;
+                queueMicrotask(() => {
+                    reviewDueRefreshQueued = false;
+                    if (reviewDueDeadline <= Date.now()) refreshReviewDueState();
+                });
+            }
+            return;
+        }
         const maps = [state.progress.cards, state.progress.readingExercises,
             ...LEVEL_ORDER.map((level) => state.progress[`${level.toLowerCase()}Course`]?.exerciseSrs),
             ...["hiragana", "katakana"].map((slug) => state.progress.kanaCourses?.courses?.[slug]?.review)];
-        const now = Date.now();
         let nextDue = Infinity;
         for (const map of maps) for (const progress of Object.values(map || {})) {
             const due = Date.parse(progress?.dueAt || "");
             if (progress?.state !== "New" && due > now) nextDue = Math.min(nextDue, due);
         }
+        if (reviewDueTimer && reviewDueDeadline === nextDue) return;
+        window.clearTimeout(reviewDueTimer);
+        reviewDueTimer = 0;
+        reviewDueDeadline = nextDue;
         // A due-date alarm, not polling or a delayed navigation/render workaround.
         if (Number.isFinite(nextDue)) reviewDueTimer = window.setTimeout(refreshReviewDueState, Math.min(2_147_483_647, nextDue - now));
     }
     function refreshReviewDueState() {
+        window.clearTimeout(reviewDueTimer);
+        reviewDueTimer = 0;
+        reviewDueDeadline = Infinity;
         reviewBacklogCache = null;
         resetTransientReviewRenderCaches();
         scheduleReviewDueRefresh();
@@ -30542,10 +27907,11 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             try {
                 const serviceWorkerUrl = new URL("service-worker.js", document.baseURI);
                 const registration = await navigator.serviceWorker.register(serviceWorkerUrl.href);
-                if (!registration || typeof registration.update !== "function")
+                if (!registration)
                     return;
+                // Registration/navigation already performs the browser update
+                // checks. Avoid competing update jobs during worker activation.
                 watchServiceWorkerUpdate(registration);
-                await registration.update().catch(console.warn);
             }
             catch (error) {
                 console.warn(error);
@@ -30561,16 +27927,29 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function watchServiceWorkerUpdate(registration) {
         if (!registration)
             return;
-        registration.addEventListener("updatefound", () => {
-            const worker = registration.installing;
+        const activationRequested = new WeakSet();
+        const requestActivation = (worker) => {
+            if (!navigator.serviceWorker.controller || !worker || worker.state !== "installed" || activationRequested.has(worker))
+                return;
+            // A waiting update must be able to activate even if the previous
+            // document is still controlled. Do not start a recursive update.
+            try {
+                worker.postMessage({ type: "FLASH_KANJI_SKIP_WAITING" });
+                activationRequested.add(worker);
+            }
+            catch (error) {
+                console.warn("Could not request waiting Service Worker activation.", error);
+            }
+        };
+        const watchInstalling = (worker) => {
             if (!worker)
                 return;
-            worker.addEventListener("statechange", () => {
-                if (worker.state === "installed" || worker.state === "activated") {
-                    registration.update().catch(() => null);
-                }
-            });
-        });
+            worker.addEventListener("statechange", () => requestActivation(worker));
+            requestActivation(worker);
+        };
+        registration.addEventListener("updatefound", () => watchInstalling(registration.installing));
+        requestActivation(registration.waiting);
+        watchInstalling(registration.installing);
     }
     function requestServiceWorkerCacheReset(registration) {
         return;

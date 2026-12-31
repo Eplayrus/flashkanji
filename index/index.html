@@ -36,10 +36,9 @@
   <script>
     (function () {
       document.write([
-        '<link rel="icon" href="assets/favicon.png" type="image/png" />',
+        '<link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192" />',
         '<link rel="apple-touch-icon" href="assets/icon-192.png" sizes="192x192" />',
-        '<link rel="manifest" href="manifest.webmanifest" />',
-        '<link rel="preload" href="assets/brand/study-room.webp" as="image" fetchpriority="high" />'
+        '<link rel="manifest" href="manifest.webmanifest" />'
       ].join(""));
     })();
   </script>
@@ -155,7 +154,7 @@
     })(window, document, "script", "https://mc.yandex.ru/metrika/tag.js?id=109492033", "ym");
   </script>
   <!-- /Yandex.Metrika counter -->
-  <script type="module" src="./src/main.ts"></script>
+  <script type="module" src="./src/main.ts" fetchpriority="high"></script>
 </head>
 <body>
   <noscript><div><img src="https://mc.yandex.ru/watch/109492033" style="position:absolute; left:-9999px;" alt="" /></div></noscript>

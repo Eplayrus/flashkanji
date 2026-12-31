@@ -13,12 +13,10 @@ const PRECACHE_URLS = [
   "./manifest.webmanifest",
   "./download/",
   "./download/index.html",
-  "./assets/favicon.png",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
   "./assets/brand/flash-kanji-logo.webp",
-  "./assets/brand/study-room.webp",
-  "./assets/download/android-app-screenshot.png"
+  "./assets/brand/study-room.webp"
 ];
 
 const NOTIFICATION_FALLBACKS = {
@@ -253,6 +251,10 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("message", (event) => {
   const type = event.data?.type;
+  if (type === "FLASH_KANJI_SKIP_WAITING") {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
   if (type === "FLASH_KANJI_BUILD_INFO") {
     event.ports[0]?.postMessage({ buildId: SW_BUILD_VERSION, staticCache: STATIC_CACHE, dataCache: DATA_CACHE });
     return;

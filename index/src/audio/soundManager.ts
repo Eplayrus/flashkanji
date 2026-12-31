@@ -126,7 +126,9 @@ function warnMissing(name: string): void {
 }
 
 export function preloadSounds(): void {
-  Object.keys(SOUND_FILES).forEach((name) => {
+  // Only warm the common click; all other effects load on first use.
+  if (!settings.enabled || settings.volume <= 0) return;
+  ["button_click"].forEach((name) => {
     const audio = getAudio(name);
     try {
       audio?.load();

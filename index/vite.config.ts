@@ -149,6 +149,58 @@ function downloadPageRoutePlugin(): Plugin {
   };
 }
 
+// The shell cannot paint its first usable screen until these small data files
+// arrive. Discover the initial lesson set from the actual checked-in manifest
+// rather than waiting for the JavaScript bundle, then the manifest, then lessons.
+// This hint belongs only to the app shell; static SEO/download pages must not
+// start the study data pipeline until the learner actually opens the app.
+function startupDataPreloadPlugin(): Plugin {
+  return {
+    name: "flash-kanji-startup-data-preload",
+    async transformIndexHtml(_html, context) {
+      if (context.path !== "/index.html" && context.path !== "/") return [];
+      const manifest = JSON.parse(await readFile(path.resolve(configDir, "public/data/lessons.json"), "utf8"));
+      const startupIds = new Set(["lesson-1", "lesson-2", "bulk-n5-01"]);
+      const lessons = (manifest.lessons || []).filter((lesson: { id: string }, index: number) => index < 2 || startupIds.has(lesson.id));
+      const urls = new Set<string>(["data/lessons.json", "data/i18n.json", "data/rewards.json"]);
+      for (const lesson of lessons) {
+        if (typeof lesson.file !== "string" || !/^data\/lessons\/[a-zA-Z0-9_\/-]+\.json$/.test(lesson.file)) {
+          throw new Error("Unexpected startup lesson URL");
+        }
+        urls.add(lesson.file);
+      }
+      return [...urls].map(href => ({ tag: "link", attrs: { rel: "preload", as: "fetch", href, crossorigin: "anonymous" }, injectTo: "head" as const }));
+    }
+  };
+}
+
+// Keep the authoritative N5 catalogue available if its primary URL fails.
+// This asset is emitted from the same bytes at build time; it is not a second
+// maintained dataset and is never preloaded or requested on the normal path.
+function n5CatalogFallbackPlugin(): Plugin {
+  const source = path.resolve(configDir, "public/data/jlpt/n5/kanji.json");
+  const fileName = "data/jlpt/n5/catalog-fallback.json";
+  return {
+    name: "flash-kanji-n5-catalog-fallback",
+    configureServer(server) {
+      server.middlewares.use(async (request, response, next) => {
+        if (pathnameFromUrl(request.url || "") !== `/${fileName}`) return next();
+        try {
+          const bytes = await readFile(source);
+          response.statusCode = 200;
+          response.setHeader("Content-Type", "application/json; charset=utf-8");
+          response.end(bytes);
+        } catch (error) {
+          next(error);
+        }
+      });
+    },
+    async generateBundle() {
+      this.emitFile({ type: "asset", fileName, source: await readFile(source) });
+    }
+  };
+}
+
 function sourceToBuffer(source: string | Uint8Array): Buffer {
   return typeof source === "string" ? Buffer.from(source) : Buffer.from(source);
 }
@@ -245,7 +297,7 @@ export default defineConfig({
   appType: "mpa",
   base: "./",
   publicDir: "public",
-  plugins: [downloadPageRoutePlugin(), bundleSizeReportPlugin()],
+  plugins: [downloadPageRoutePlugin(), startupDataPreloadPlugin(), n5CatalogFallbackPlugin(), bundleSizeReportPlugin()],
   define: {
     __BUILD_ID__: JSON.stringify(buildId)
   },
