@@ -60,7 +60,7 @@ test("download route keeps desktop layout inside the existing shell", async ({ p
 
   await expect(page.locator(".home-hero-card.download-hero-card")).toBeVisible();
   await expect(page.locator(".app-sidebar")).toBeVisible();
-  await expect(page.locator('.sidebar-nav-btn[data-route="download"]')).toHaveClass(/is-active/);
+  await expect(page.locator('.sidebar-secondary-list [data-route="download"]')).toHaveClass(/is-active/);
 
   const layout = await page.evaluate(() => {
     const heading = document.querySelector("h1")?.getBoundingClientRect();

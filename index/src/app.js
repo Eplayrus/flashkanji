@@ -490,7 +490,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     document.addEventListener("click", handleClick);
     document.addEventListener("submit", event => {
         const form = event.target;
-        if (state.route === "community" && form instanceof HTMLFormElement && form.dataset.communityForm) {
+        if (isSocialProfileRoute() && form instanceof HTMLFormElement && form.dataset.communityForm) {
             event.preventDefault();
             void communityController?.submit(form);
             return;
@@ -549,7 +549,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             || (route === "learn" && learnLegacyLessonId !== state.activeLearnLegacyLessonId)
             || previousRouteNotFoundKey !== nextRouteNotFoundKey) {
             const previousRoute = state.route;
-            if (previousRoute === "community" && route !== "community") disposeCommunity();
+            if (isSocialProfileRoute(previousRoute) && previousRoute !== route) disposeCommunity();
             state.routeMatch = routeMatch;
             state.routeNotFound = routeMatch.status === "not-found" ? routeMatch : null;
             state.route = route;
@@ -5806,7 +5806,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function handleClick(event) {
         const communityAction = event.target.closest?.("[data-community-action]");
-        if (state.route === "community" && communityAction) {
+        if (isSocialProfileRoute() && communityAction) {
             if (!communityAction.disabled) void communityController?.action(communityAction);
             return;
         }
@@ -6732,7 +6732,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return quietActions.has(action) || Boolean(target?.closest(".study-card, .study-layout"));
     }
     function handleInput(event) {
-        if (state.route === "community" && event.target.closest?.("[data-community-form]")) {
+        if (isSocialProfileRoute() && event.target.closest?.("[data-community-form]")) {
             communityController?.setField(event.target);
             return;
         }
@@ -6812,7 +6812,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             }
             return;
         }
-        if (state.route === "community" && event.target.closest?.("[data-community-form]")) return;
+        if (isSocialProfileRoute() && event.target.closest?.("[data-community-form]")) return;
         if (handleFlashKanjiOnboardingKeydown(event))
             return;
         if (handleMoonCheatKey(event))
@@ -6945,7 +6945,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             return;
         }
         const previousRoute = state.route;
-        if (previousRoute === "community" && route !== "community") disposeCommunity();
+        if (isSocialProfileRoute(previousRoute) && previousRoute !== route) disposeCommunity();
         state.route = route;
         if (state.route !== "home")
             clearHomeEvaDialogueWarmup();
@@ -7038,7 +7038,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return state.routeMatch || validateRouteMatchEntities(readCurrentRouteMatch());
     }
     function trackCurrentMetrikaPageView() {
-        if (state.route === "community") return;
+        if (isSocialProfileRoute()) return;
         const routeMatch = currentMetrikaRouteMatch();
         if (!metrikaInitialRoutePrimed) {
             primeMetrikaPageView(routeMatch, state);
@@ -7137,8 +7137,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 html = renderDownload();
             if (state.route === "about")
                 html = renderAbout();
-            if (state.route === "community")
-                html = renderCommunityPage();
+            if (isSocialProfileRoute())
+                html = renderCommunityPage() + (state.route === "profile" ? renderProfileTools() : "");
             if (state.route === "learn") {
                 html = renderLearn();
                 if (state.pendingFocus !== "lesson-tabs")
@@ -7293,8 +7293,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         setCanonicalHref("/404.html");
     }
     function syncRouteMeta() {
-        if (state.route === "community") {
-            document.title = lang() === "ru" ? "Сообщество Flash Kanji" : "Flash Kanji Community";
+        if (isSocialProfileRoute()) {
+            document.title = state.route==="profile"?(lang()==="ru"?"Профиль Flash Kanji":"Flash Kanji Profile"):(lang()==="ru"?"Сообщество Flash Kanji":"Flash Kanji Community");
             setMetaTag("robots", "noindex,nofollow");
             setCanonicalHref("/");
             return;
@@ -7332,9 +7332,11 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         }
         link.setAttribute("href", new URL(pathname, location.origin).href);
     }
+    function isSocialProfileRoute(route=state.route) { return route === "community" || route === "profile"; }
     function communityFeatureAvailable() { return accountView?.communityEnabled === true; }
     function syncCommunityNav() {
         document.querySelectorAll("[data-community-nav]").forEach(button => { button.hidden = !communityFeatureAvailable(); });
+        document.querySelectorAll("[data-dictionary-fallback]").forEach(button=>{button.hidden=communityFeatureAvailable();});
         syncHomeRecommendations();
     }
     function homeRecommendationContext() {
@@ -7409,11 +7411,11 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function communityContext() {
         const account = accountView?.account, baseUrl = accountSyncController?.apiBase;
-        if (state.route !== "community" || !communityFeatureAvailable() || !account || !baseUrl || !communitySession?.current() ||
+        if (!isSocialProfileRoute() || !communityFeatureAvailable() || !account || !baseUrl || !communitySession?.current() ||
             !localProgressOwnership?.canUse(account.id) || ["checking", "needs-bind"].includes(accountView?.status)) return null;
-        const key = `${baseUrl}|${account.id}`;
+        const key = `${baseUrl}|${account.id}|${state.route}`;
         if (key === communityBlockedKey) return null;
-        return { accountId: account.id, baseUrl, key };
+        return { accountId: account.id, baseUrl, key, mode:state.route === "profile" ? "profile" : "community" };
     }
     function disposeCommunity() {
         communityGeneration += 1;
@@ -7425,7 +7427,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function invalidateCommunitySession() {
         disposeCommunity();disposeHomeRecommendations();
-        if (state.route === "community") renderStudyUpdate({ scrollPolicy:STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot:captureViewport() });
+        if (isSocialProfileRoute()) renderStudyUpdate({ scrollPolicy:STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot:captureViewport() });
     }
     function beginCommunityTransition() {
         communityTransition = communitySession?.begin() || null;
@@ -7438,9 +7440,24 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         communityIdentityKnown = false;
         invalidateCommunitySession();
     }
+    function getOwnRoomPreview() {
+        const equipped=state.progress?.shop?.equipped||{},owned=new Set(state.progress?.shop?.owned||[]),catalog=customizationShopItems();
+        const allowed=(id,type)=>typeof id==="string"&&owned.has(id)&&catalog.some(item=>item.id===id&&item.type===type);
+        if(!allowed(equipped.background,"background")||!allowed(equipped.outfit,"outfit"))return null;
+        return {background:equipped.background,outfit:equipped.outfit,decoration:allowed(equipped.decoration,"decoration")?equipped.decoration:null,achievements:[...new Set((state.achievements||[]).filter(item=>Boolean(state.progress?.achievements?.[item.id])).map(item=>item.id))]};
+    }
+    function renderProfileTools() {
+        const ru=lang()==="ru";
+        const tools=[["stats",ru?"Мой прогресс":"My progress"],["dictionary",ru?"Словарь":"Dictionary"],["writing",ru?"Письмо":"Writing"],["eva-room",ru?"Моя комната":"My room"],["achievements",ru?"Достижения":"Achievements"],["download",ru?"Скачать":"Download"],["about",ru?"О проекте":"About"]];
+        const links=`<div class="profile-tools-grid">${tools.map(([route,label])=>`<button class="btn ghost" type="button" data-action="route" data-route="${route}">${escapeHtml(label)}</button>`).join("")}<button class="btn ghost" type="button" data-action="route" data-route="stats" data-focus="shop-panel">${escapeHtml(ru?"Магазин":"Shop")}</button></div>`;
+        const signed=Boolean(accountView?.account&&communityContext());
+        const open=document.querySelector(".profile-tools details")?.open;
+        return `<section class="page profile-tools" aria-label="${escapeAttr(ru?"Дополнительные разделы":"More sections")}">${signed?`<details class="profile-tools-disclosure" ${open?"open":""}><summary>${escapeHtml(ru?"Другие инструменты обучения":"More learning tools")}</summary>${links}</details>`:`<h2>${escapeHtml(ru?"Моё обучение":"My learning")}</h2>${links}`}</section>`;
+    }
     function renderCommunityFallback(status, title, copy, signIn = false, retry = false) {
         const ru = lang() === "ru";
-        return `<section class="page community-page" data-community-view="${escapeAttr(status)}"><div class="section-head"><div><h1>${escapeHtml(ru ? "Сообщество" : "Community")}</h1><p>${escapeHtml(ru ? "Общайся об изучении японского." : "Connect over learning Japanese.")}</p></div></div><article class="study-card"><h2>${escapeHtml(title)}</h2><p role="status">${escapeHtml(copy)}</p><div class="actions">${signIn ? `<button class="btn primary" data-action="account-open">${escapeHtml(ru ? "Войти / Настроить аккаунт" : "Sign in / Set up account")}</button>` : ""}${retry ? `<button class="btn ghost" data-action="community-retry">${escapeHtml(ru ? "Повторить" : "Retry")}</button>` : ""}<button class="btn ghost" data-action="route" data-route="home">${escapeHtml(ru ? "К обучению" : "Back to learning")}</button></div></article></section>`;
+        if(state.route==="profile"&&["guest","unavailable"].includes(status)){title=ru?"Мой профиль":"My profile";copy=ru?"Войдите, чтобы создать социальный профиль. Учиться и смотреть свой прогресс можно без аккаунта.":"Sign in to create your social profile. You can learn and view your progress without an account.";signIn=Boolean(import.meta.env.VITE_ACCOUNT_API_URL);}
+        return `<section class="page community-page" data-community-view="${escapeAttr(status)}"><div class="section-head"><div><h1>${escapeHtml(state.route==="profile"?(ru?"Профиль":"Profile"):(ru?"Сообщество":"Community"))}</h1><p>${escapeHtml(ru ? "Общайся об изучении японского." : "Connect over learning Japanese.")}</p></div></div><article class="study-card"><h2>${escapeHtml(title)}</h2><p role="status">${escapeHtml(copy)}</p><div class="actions">${signIn ? `<button class="btn primary" data-action="account-open">${escapeHtml(ru ? "Войти / Настроить аккаунт" : "Sign in / Set up account")}</button>` : ""}${retry ? `<button class="btn ghost" data-action="community-retry">${escapeHtml(ru ? "Повторить" : "Retry")}</button>` : ""}<button class="btn ghost" data-action="route" data-route="home">${escapeHtml(ru ? "К обучению" : "Back to learning")}</button></div></article></section>`;
     }
     function renderCommunityPage() {
         const ru = lang() === "ru";
@@ -7468,7 +7485,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             void communityModulePromise.then(({CommunityController}) => {
                 if (!current()) return;
                 communityControllerKey = context.key;
-                communityController = new CommunityController({ baseUrl:context.baseUrl, accountId:context.accountId, isCurrent:current,
+                communityController = new CommunityController({ baseUrl:context.baseUrl, accountId:context.accountId, mode:context.mode, getOwnRoom:getOwnRoomPreview, isCurrent:current,
                     onChange: () => { if(current()) renderStudyUpdate({ scrollPolicy:STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot:captureViewport() }); },
                     onIdentityMismatch: () => { if(!current())return; communityBlockedKey=context.key; disposeCommunity(); render(); void accountSyncController?.initialize(); } });
                 void communityController.start();
@@ -7497,7 +7514,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         // The user can still export this tab's in-memory progress. Never reload
         // automatically or replace it with a different account's data.
         toast(lang() === "ru" ? "Другой вкладкой изменён локальный аккаунт. Сохрани прогресс этой вкладки и обнови страницу." : "Another tab changed the local account. Export this tab's progress and reload.");
-        if (accountModalOpen || state.route === "community") render();
+        if (accountModalOpen || isSocialProfileRoute()) render();
     }
     function canUseAccountProgress(accountId) {
         if (!localProgressOwnership?.canUse()) { noteLocalOwnerChange(); return false; }
@@ -7510,7 +7527,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return saved;
     }
     function accountSyncSafeRoute() {
-        return Boolean(state.progress && ["home", "stats", "dictionary", "about", "download", "achievements", "community"].includes(state.route)
+        return Boolean(state.progress && ["home", "stats", "dictionary", "about", "download", "achievements", "community", "profile"].includes(state.route)
             && !state.detailCardId && !state.finalTestModal && (!isRewardModalVisible() || accountModalOpen));
     }
     function applyAccountProgress(candidate, accountId) {
@@ -7604,7 +7621,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 syncCommunityNav();
                 const nextKey = communityContext()?.key || "";
                 if ((communityController || communityLoadKey) && (communityControllerKey || communityLoadKey) !== nextKey) disposeCommunity();
-                if (accountModalOpen || state.route === "community" && (priorKey !== nextKey || !communityController))
+                if (accountModalOpen || isSocialProfileRoute() && (priorKey !== nextKey || !communityController))
                     renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot: captureViewport() });
             } });
         accountView = accountSyncController.getView();
@@ -8383,6 +8400,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         window.scrollTo({ top: maxScroll, behavior: "auto" });
     }
     function canPageScroll() {
+        if(isSocialProfileRoute())return false;
         if (typeof window === "undefined" || !document.documentElement)
             return false;
         return document.documentElement.scrollHeight > window.innerHeight + 24;
@@ -8475,16 +8493,18 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function navRouteLabel(route) {
         if (route === "community") return lang() === "ru" ? "Сообщество" : "Community";
+        if(route==="profile")return lang()==="ru"?"Профиль":"Profile";
+        if(route==="home")return lang()==="ru"?"Сегодня":"Today";
         if (route === "more")
             return lang() === "ru" ? "Ещё" : "More";
         if (route === "about")
             return lang() === "ru" ? "О проекте" : "About";
         if (route === "stats")
-            return lang() === "ru" ? "Профиль" : "Profile";
+            return lang() === "ru" ? "Мой прогресс" : "My progress";
         if (route === "download")
             return lang() === "ru" ? "Скачать" : "Download";
         if (route === "textbooks")
-            return lang() === "ru" ? "Учебники" : "Textbooks";
+            return lang() === "ru" ? "Обучение" : "Learn";
         if (route === "learn")
             return lang() === "ru" ? "Учебники" : "Textbooks";
         return t(route);
@@ -8866,10 +8886,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         $$(".nav-btn").forEach((button) => {
             const route = button.dataset.route;
             const active = route === state.route
-                || (route === "learn" && state.route === "textbooks")
-                || (route === "stats" && state.route === "achievements")
+                || (route === "textbooks" && ["learn","jlpt-lesson","writing"].includes(state.route))
                 || (route === "dictionary" && state.route === "kanji")
-                || (route === "more" && state.route === "community");
+                || (route === "textbooks" && communityFeatureAvailable() && ["dictionary","kanji"].includes(state.route))
+                || (route === "profile" && ["stats","achievements","eva-room","download","about"].includes(state.route));
             button.classList.toggle("is-active", active);
             button.classList.toggle("has-menu", Boolean(button.closest(".bottom-nav")) && hasNavMenu(route));
             button.setAttribute("aria-expanded", state.navMenu === route ? "true" : "false");
@@ -8881,7 +8901,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             }
             const label = button.querySelector("small");
             if (label && route)
-                label.textContent = navRouteLabel(route);
+                label.textContent = route==="community"&&button.closest(".bottom-nav")?(lang()==="ru"?"Лента":"Feed"):navRouteLabel(route);
+        });
+        document.querySelectorAll(".sidebar-secondary-list [data-route]").forEach(button=>{
+            const route=button.dataset.route;button.textContent=route==="eva-room"?(lang()==="ru"?"\u041c\u043e\u044f \u043a\u043e\u043c\u043d\u0430\u0442\u0430":"My room"):navRouteLabel(route);button.classList.toggle("is-active",route===state.route);
         });
         const languageButton = $('[data-action="language"]');
         if (languageButton)
@@ -29281,7 +29304,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function applyRouteMatch(routeMatch) {
         const route = routeMatch.route;
-        if (state.route === "community" && route !== "community") disposeCommunity();
+        if (isSocialProfileRoute() && state.route !== route) disposeCommunity();
         const params = routeMatch.status === "valid" ? routeMatch.params : {};
         state.routeMatch = routeMatch;
         state.routeNotFound = routeMatch.status === "not-found" ? routeMatch : null;

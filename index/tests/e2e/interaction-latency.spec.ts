@@ -32,7 +32,24 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function clickRouteAndMeasure(page: Page, route: string, heading: RegExp) {
-  const selector = `.app-sidebar .sidebar-nav-btn[data-action="route"][data-route="${route}"]`;
+  // Secondary destinations are reached through the actual Profile and sidebar controls.
+  // Measure the destination click itself, not the preceding menu navigation.
+  if (route === "about") {
+    await page.locator('.sidebar-nav-btn[data-route="profile"]').click();
+    const tools = page.locator("#app .profile-tools");
+    await expect(tools).toBeVisible();
+    const disclosure = tools.locator("details");
+    if (await disclosure.count() && !await disclosure.evaluate((element) => (element as HTMLDetailsElement).open)) {
+      await disclosure.locator("summary").click();
+    }
+    // Drain the menu click frame so the next sample belongs to About.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  }
+  const selector = route === "about"
+    ? '#app .profile-tools [data-action="route"][data-route="about"]:visible'
+    : route === "download"
+      ? '.sidebar-secondary-list [data-action="route"][data-route="download"]:visible'
+      : `.sidebar-nav-btn[data-action="route"][data-route="${route}"]:visible`;
   const beforeCount = await page.evaluate(() => window.__flashKanjiClickFrameDelays?.length || 0);
   const startedAt = await page.evaluate(() => performance.now());
 

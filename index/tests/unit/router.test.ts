@@ -2,6 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { NOT_FOUND_ROUTE, createRenderCoordinator, installHashRouter, matchPathname, parseHash } from "../../src/router";
 
 describe("hash router", () => {
+  it("keeps social profile distinct from statistics and community", () => {
+    expect(parseHash("#profile").route).toBe("profile");
+    expect(parseHash("#stats").route).toBe("stats");
+    expect(parseHash("#community").route).toBe("community");
+  });
   it("uses the hash as the only selected route", () => {
     window.history.replaceState(null, "", "/textbooks/N5/#review");
     expect(parseHash(window.location.hash).route).toBe("review");

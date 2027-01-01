@@ -66,16 +66,24 @@ try{
   await expect(rec()).toHaveAttribute('data-recommendation-status','collapsed');assert.equal(recCalls,0,'Startup unexpectedly fetched recommendations');assert.deepEqual(await page.evaluate(()=>window.__communityRecommendationCalls),[]);
   assert.equal(await page.evaluate(()=>scrollY),0,'Startup was not at top');
   const pending=page.waitForResponse(r=>r.url()===API+REC&&r.request().method()==='GET');
-  if(width===390){await expect(rec()).toBeVisible(); // Resolve the current host at scroll time; normal render may replace it.
-   await page.evaluate(()=>document.querySelector('[data-home-recommendations]')?.scrollIntoView({block:'center',behavior:'instant'}));
-   if(await page.evaluate(()=>scrollY)===0)await page.mouse.wheel(0,600);await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThan(0);
+  if(width===390){
+   await expect(rec()).toBeVisible();
+   // Startup hydration may replace the host or restore the top. Wait for a
+   // real scrollable document, resolve the current host and repeat bounded
+   // natural wheel gestures at the actual content surface, never click Reveal.
+   await expect.poll(()=>page.evaluate(()=>document.scrollingElement.scrollHeight>innerHeight),{timeout:15000}).toBe(true);
+   await expect.poll(async()=>{
+     await page.evaluate(()=>document.querySelector('[data-home-recommendations]')?.scrollIntoView({block:'center',behavior:'instant'}));
+     if(await page.evaluate(()=>scrollY)===0){const v=page.viewportSize();await page.mouse.move(v.width/2,v.height*.6);await page.mouse.wheel(0,350);}
+     return page.evaluate(()=>{const el=document.querySelector('[data-home-recommendations]'),box=el?.getBoundingClientRect();return scrollY>0&&!!box&&box.top<innerHeight&&box.bottom>0;});
+   },{timeout:15000,intervals:[250,500,750,1000]}).toBe(true);
   }else await rec().locator('[data-action=recommendations-open]').click();
   assert.equal((await pending).status(),200);await expect(rec()).toHaveAttribute('data-recommendation-status','ready');await expect(rec().locator('[data-recommendation-post]')).toHaveCount(3);await expect(rec().locator('[data-recommendation-official]')).toHaveCount(2);
   const evaPost=rec().locator('[data-recommendation-post="qa-eva"]'),legacyPost=rec().locator('[data-recommendation-post="qa-legacy-eva"]');
   const activeText=language==='ru'?posts[0].textRu:posts[0].textEn,otherText=language==='ru'?posts[0].textEn:posts[0].textRu;
-  await expect(evaPost).toContainText(activeText);await expect(evaPost).not.toContainText(otherText);await expect(evaPost).toContainText(posts[0].japanese);await expect(evaPost).toContainText(posts[0].readings);await expect(legacyPost).toContainText(posts[1].text);
+  await expect(evaPost).toContainText(activeText);await expect(evaPost).not.toContainText(otherText);await expect.poll(async()=>evaPost.locator('[data-recommendation-japanese]').evaluate(el=>{const clone=el.cloneNode(true);clone.querySelectorAll('rt,rp').forEach(n=>n.remove());return clone.textContent;})).toBe(posts[0].japanese);assert.deepEqual(await evaPost.locator('[data-recommendation-japanese] rt').allTextContents(),['あたら','ものがたり']);await expect(evaPost.locator('[data-recommendation-readings]')).toHaveCount(0);await expect(legacyPost).toContainText(posts[1].text);
   const idsBefore=await rec().locator('[data-recommendation-post]').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('data-recommendation-post')));
-  await page.locator('#headerSettings summary').click();await page.locator('#headerSettings [data-action=language]').click();await expect(evaPost).toContainText(otherText);await expect(evaPost).not.toContainText(activeText);await expect(evaPost).toContainText(posts[0].japanese);await expect(evaPost).toContainText(posts[0].readings);await expect(legacyPost).toContainText(posts[1].text);assert.deepEqual(await rec().locator('[data-recommendation-post]').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('data-recommendation-post'))),idsBefore);assert.equal(recCalls,1,'Locale switch refetched public recommendations');
+  await page.locator('#headerSettings summary').click();await page.locator('#headerSettings [data-action=language]').click();await expect(evaPost).toContainText(otherText);await expect(evaPost).not.toContainText(activeText);await expect.poll(async()=>evaPost.locator('[data-recommendation-japanese]').evaluate(el=>{const clone=el.cloneNode(true);clone.querySelectorAll('rt,rp').forEach(n=>n.remove());return clone.textContent;})).toBe(posts[0].japanese);assert.deepEqual(await evaPost.locator('[data-recommendation-japanese] rt').allTextContents(),['あたら','ものがたり']);await expect(evaPost.locator('[data-recommendation-readings]')).toHaveCount(0);await expect(legacyPost).toContainText(posts[1].text);assert.deepEqual(await rec().locator('[data-recommendation-post]').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('data-recommendation-post'))),idsBefore);assert.equal(recCalls,1,'Locale switch refetched public recommendations');
   // Restore original locale so the remaining responsive copy assertions stay comparable.
   if(!(await page.locator('#headerSettings').evaluate(el=>el.open)))await page.locator('#headerSettings summary').click();await page.locator('#headerSettings [data-action=language]').click();await expect(evaPost).toContainText(activeText);if(await page.locator('#headerSettings').evaluate(el=>el.open))await page.locator('#headerSettings summary').click();assert.equal(recCalls,1,'Restoring locale refetched recommendations');
   assert.equal(recCalls,1);assert.deepEqual(await page.evaluate(()=>window.__communityRecommendationCalls),[{credentials:'omit',accountId:null}]);await expect(rec()).toContainText(posts[2].text);await expect(rec().locator('img[src=x]')).toHaveCount(0);

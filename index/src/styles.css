@@ -10570,3 +10570,30 @@ body:has(.home-v2[data-home-expanded="false"]) .scroll-position-toggle {display:
 
 /* Community fallback exists before the lazy feature stylesheet is loaded. */
 .community-page > .study-card { min-height:0; align-content:start; }
+
+/* Cohesive primary navigation; semantic feedback colors and room themes remain unchanged. */
+.nav-btn[hidden]{display:none!important}
+.sidebar-secondary-list{display:grid;gap:7px;margin-top:12px}
+.sidebar-secondary-list .btn{width:100%;text-align:left}
+.profile-tools{max-width:980px;margin:16px auto}
+.profile-tools-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:10px;margin-bottom:12px}
+.app-main>.page{max-width:1120px;margin-inline:auto}
+.app-sidebar .nav-btn.is-active,.bottom-nav .nav-btn.is-active{color:#f1d89b;border-color:#c69847;background:color-mix(in srgb,#c69847,transparent 83%)}
+.app-shell{background:linear-gradient(140deg,rgba(198,152,71,.09),transparent 36%),color-mix(in srgb,var(--bg),transparent 8%)}
+@media(min-width:768px) and (max-width:1023px){:root{--sidebar-width:205px}}
+@media(max-width:767px){.bottom-nav{grid-auto-columns:minmax(0,1fr);width:min(480px,calc(100% - 16px));gap:3px;padding:5px}.bottom-nav .nav-btn{min-width:0;min-height:54px}.bottom-nav .nav-btn small{font-size:clamp(.6rem,2.4vw,.78rem);white-space:nowrap}.app-header{overflow-x:visible}.app-header .brand-mark{min-width:38px;flex-shrink:1}.profile-tools-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Social surfaces use neutral dark panels and warm gold, independently of the selected learning room. */
+.app-shell:has(.community-page){--accent:#d9af62;--accent-2:#efd18c;--control-border:rgba(222,198,150,.22);--control-border-hover:rgba(222,198,150,.45);--control-soft-border:rgba(217,175,98,.32);--control-accent-surface:rgba(217,175,98,.12);background:#101014}
+.app-shell:has(.community-page) .scene-bg{opacity:0!important;visibility:hidden}
+.app-shell:has(.community-page) :is(.community-page,.profile-tools) .study-card{background:#19191d;border-color:#39352e;box-shadow:none}
+.app-shell:has(.community-page) :is(.community-page,.profile-tools) .btn:not(.account-danger){border-color:#67563c;box-shadow:none}
+.app-shell:has(.community-page) .community-page .btn.primary{background:#d9af62;color:#211a10;border-color:#e6c47e}
+.app-shell:has(.community-page) :is(.community-page,.profile-tools,.nav-btn) :focus-visible{outline:2px solid #e6c47e;outline-offset:3px}
+.app-shell:has(.community-page) .scroll-position-toggle{display:none!important}
+.nav-btn .nav-glyph{display:grid;place-items:center;line-height:1}
+.nav-glyph svg{width:24px;height:24px;display:block}
+.profile-tools-disclosure{border-top:1px solid #39352e;padding:10px 0}
+.profile-tools-disclosure summary{cursor:pointer;color:#ecd08c;font-weight:650;padding:7px 0}
+.profile-tools-disclosure[open] .profile-tools-grid{margin-top:10px}
+@media(max-width:767px){.bottom-nav .nav-glyph svg{width:22px;height:22px}.bottom-nav .nav-btn small{max-width:100%;text-overflow:clip;white-space:nowrap;overflow:visible}.bottom-nav .nav-btn{padding-inline:1px}}
