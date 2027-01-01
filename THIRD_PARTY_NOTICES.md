@@ -12,6 +12,7 @@ it is not a certification that every imported asset has been cleared.
 | AnchorI JLPT Kanji Dictionary | MIT License, copyright (c) 2025 Egor Kiselev. Original notice: https://github.com/AnchorI/jlpt-kanji-dictionary/blob/main/LICENSE. Preserve the full upstream MIT notice when distributing the relevant material. |
 | Tatoeba sentences and translations | Individual contributor attribution and licenses as recorded for the entries, commonly CC BY 2.0 FR; see https://tatoeba.org/en/terms_of_use. Do not assume audio has the same license. |
 | KanjiVG | CC BY-SA 3.0; original notice: https://github.com/KanjiVG/kanjivg/blob/master/COPYING |
+| Yandex ID service icon | Authentic unmodified 32 × 32 SVG from Yandex’s official static CDN: https://yastatic.net/s3/home/services/all/svg/ID_sites.svg. Source and trademark remain Yandex’s; no ownership or open-source license claim. Used only to identify the Yandex sign-in option, not as a Yandex-issued authorization widget. Official design guidance: https://yandex.ru/dev/id/doc/ru/codes/buttons-design. |
 
 Source metadata in this repository:
 - index/public/data/content-sources.json

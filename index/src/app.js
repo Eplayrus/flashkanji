@@ -3,6 +3,7 @@ import { calculateNextProgress, createReviewSession, dueReviewCards, enrollMissi
 import { readStoredProgress, writeStoredProgress, migrateCardMap, STORAGE_KEY } from "./services/storage";
 import { createResourceCache } from "./services/resource-cache";
 import { LocalProgressOwnership, PROGRESS_OWNER_KEY } from "./services/progressOwnership";
+import { CommunitySessionGeneration, COMMUNITY_SESSION_KEY } from "./services/communitySession";
 import { hasEnoughSentenceTiles } from "./services/sentence-eligibility";
 import { buildKanjiSpeechItems, pickKanjiSpeechItem, speakJapaneseReading } from "./services/kanjiTts";
 import { knownLocalAudioPath, matchingLocalReadingPath, playPreparedMedia, stopPreparedMedia } from "./audio/preparedAudio";
@@ -489,6 +490,11 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     document.addEventListener("click", handleClick);
     document.addEventListener("submit", event => {
         const form = event.target;
+        if (state.route === "community" && form instanceof HTMLFormElement && form.dataset.communityForm) {
+            event.preventDefault();
+            void communityController?.submit(form);
+            return;
+        }
         if (form instanceof HTMLFormElement && form.dataset.accountEmailForm) { event.preventDefault(); void handleAccountAction(form.dataset.accountEmailForm, form); }
     });
     document.addEventListener("pointerdown", handleEvaDirectPointer);
@@ -543,6 +549,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             || (route === "learn" && learnLegacyLessonId !== state.activeLearnLegacyLessonId)
             || previousRouteNotFoundKey !== nextRouteNotFoundKey) {
             const previousRoute = state.route;
+            if (previousRoute === "community" && route !== "community") disposeCommunity();
             state.routeMatch = routeMatch;
             state.routeNotFound = routeMatch.status === "not-found" ? routeMatch : null;
             state.route = route;
@@ -573,13 +580,20 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         }
     });
     let accountSyncController = null;
-    let accountModalOpen = false;
+    let accountModalOpen = false, accountSwitchRequested = false;
     let accountDeleteConfirm = false;
     let accountView = null;
     let accountUIError = "";
     let accountEmailStep = "", accountEmailAddress = "", accountEmailBusy = false, accountEmailResendAt = 0;
     let localProgressOwnership = null;
     let localOwnerWarningShown = false;
+    let communityController = null, communityControllerKey = "", communityLoadKey = "", communityLoadError = false;
+    let communityModulePromise = null, communityGeneration = 0, communityBlockedKey = "";
+    let homeRecommendationController=null, homeRecommendationModule=null, homeRecommendationKey="", homeRecommendationLoadKey="", homeRecommendationGeneration=0, homeRecommendationBlockedKey="";
+    let homeRecommendationObservedHost=null, homeRecommendationObserver=null, homeRecommendationScroll=null, homeRecommendationIdle=false;
+    const homeRecommendationOpenedKeys=new Set();
+    let communitySession = null, communityIdentityKnown = false, communityIdentity = null, communityTransition = null;
+    const COMMUNITY_OAUTH_TRANSITION = "flashKanji.communityOAuthTransition.v1";
     boot();
     async function boot() {
         if (await forcePwaCacheResetIfNeeded())
@@ -595,8 +609,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             app.setAttribute("aria-busy", "true");
         localProgressOwnership ||= new LocalProgressOwnership(safeLocalStorage());
         state.progress = loadProgress();
+        if (import.meta.env.VITE_ACCOUNT_API_URL) communitySession ||= new CommunitySessionGeneration(safeLocalStorage());
         window.addEventListener("storage", event => {
             if (event.key === PROGRESS_OWNER_KEY && !localProgressOwnership.canUse()) noteLocalOwnerChange();
+            if (communitySession && (event.key === COMMUNITY_SESSION_KEY || event.key === null) && !communitySession.current()) invalidateCommunitySession();
         });
         applyExplicitLocaleFromUrl();
         syncUxSoundSettings();
@@ -5789,6 +5805,11 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         });
     }
     function handleClick(event) {
+        const communityAction = event.target.closest?.("[data-community-action]");
+        if (state.route === "community" && communityAction) {
+            if (!communityAction.disabled) void communityController?.action(communityAction);
+            return;
+        }
         if (event.target.classList?.contains("account-modal-backdrop")) {
             closeAccountModal();
             return;
@@ -5821,6 +5842,15 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (!target)
             return;
         const action = target.dataset.action;
+        if (action === "recommendations-open") { openHomeRecommendations(true); return; }
+        if (action === "community-retry") {
+            if (communitySession && !communitySession.current() && !communityTransition) { location.reload(); return; }
+            communityLoadError = false;
+            communityBlockedKey = "";
+            if (accountSyncController && !communityContext()) void accountSyncController.initialize();
+            render();
+            return;
+        }
         if (action?.startsWith("account-")) {
             void handleAccountAction(action, target);
             return;
@@ -6702,6 +6732,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return quietActions.has(action) || Boolean(target?.closest(".study-card, .study-layout"));
     }
     function handleInput(event) {
+        if (state.route === "community" && event.target.closest?.("[data-community-form]")) {
+            communityController?.setField(event.target);
+            return;
+        }
         recordEvaPlayerActivity("input");
         const uxVolumeInput = event.target.closest("[data-ux-volume]");
         if (uxVolumeInput) {
@@ -6778,6 +6812,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             }
             return;
         }
+        if (state.route === "community" && event.target.closest?.("[data-community-form]")) return;
         if (handleFlashKanjiOnboardingKeydown(event))
             return;
         if (handleMoonCheatKey(event))
@@ -6910,6 +6945,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             return;
         }
         const previousRoute = state.route;
+        if (previousRoute === "community" && route !== "community") disposeCommunity();
         state.route = route;
         if (state.route !== "home")
             clearHomeEvaDialogueWarmup();
@@ -7002,6 +7038,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return state.routeMatch || validateRouteMatchEntities(readCurrentRouteMatch());
     }
     function trackCurrentMetrikaPageView() {
+        if (state.route === "community") return;
         const routeMatch = currentMetrikaRouteMatch();
         if (!metrikaInitialRoutePrimed) {
             primeMetrikaPageView(routeMatch, state);
@@ -7100,6 +7137,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 html = renderDownload();
             if (state.route === "about")
                 html = renderAbout();
+            if (state.route === "community")
+                html = renderCommunityPage();
             if (state.route === "learn") {
                 html = renderLearn();
                 if (state.pendingFocus !== "lesson-tabs")
@@ -7135,6 +7174,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             if (!renderContext.isCurrent())
                 return;
             app.innerHTML = `${html}${renderSiteFooter()}${renderGlobalOverlays()}`;
+            syncHomeRecommendations();
             document.body.classList.toggle("modal-open", Boolean(state.detailCardId || isRewardModalVisible() || state.finalTestModal || state.contactModal || state.pwaInstallHelpVisible || state.changelogModal || accountModalOpen));
             lastRenderedLocation = renderLocation;
             // Replacing the complete page can synchronously clamp the viewport.
@@ -7253,6 +7293,12 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         setCanonicalHref("/404.html");
     }
     function syncRouteMeta() {
+        if (state.route === "community") {
+            document.title = lang() === "ru" ? "Сообщество Flash Kanji" : "Flash Kanji Community";
+            setMetaTag("robots", "noindex,nofollow");
+            setCanonicalHref("/");
+            return;
+        }
         if (state.route === NOT_FOUND_ROUTE)
             return;
         const english = lang() === "en";
@@ -7286,6 +7332,157 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         }
         link.setAttribute("href", new URL(pathname, location.origin).href);
     }
+    function communityFeatureAvailable() { return accountView?.communityEnabled === true; }
+    function syncCommunityNav() {
+        document.querySelectorAll("[data-community-nav]").forEach(button => { button.hidden = !communityFeatureAvailable(); });
+        syncHomeRecommendations();
+    }
+    function homeRecommendationContext() {
+        if(!import.meta.env.VITE_ACCOUNT_API_URL||state.route!=="home"||!communityFeatureAvailable()||!communitySession?.current())return null;
+        const baseUrl=accountSyncController?.apiBase,account=accountView?.account;
+        if(!baseUrl)return null;
+        if(account){if(["checking","needs-bind"].includes(accountView?.status)||!localProgressOwnership?.canUse(account.id))return null;}
+        else if(accountView?.status!=="guest")return null;
+        const key=`${baseUrl}|${account?`account:${account.id}`:"guest"}`;
+        return key===homeRecommendationBlockedKey?null:{baseUrl,accountId:account?.id||null,key};
+    }
+    function stopHomeRecommendationObservation() {
+        homeRecommendationObserver?.disconnect();homeRecommendationObserver=null;
+        if(homeRecommendationScroll)window.removeEventListener("scroll",homeRecommendationScroll);
+        homeRecommendationScroll=null;homeRecommendationObservedHost=null;homeRecommendationIdle=false;
+    }
+    function disposeHomeRecommendations(resetEntry=false) {
+        homeRecommendationGeneration++;stopHomeRecommendationObservation();homeRecommendationController?.dispose();homeRecommendationController=null;
+        homeRecommendationKey="";homeRecommendationLoadKey="";
+        if(resetEntry){homeRecommendationOpenedKeys.clear();homeRecommendationBlockedKey="";}
+        const host=app.querySelector("[data-home-recommendations]");if(host){host.hidden=true;host.replaceChildren();delete host.dataset.recommendationStatus;}
+    }
+    function renderHomeRecommendationPlaceholder(host,failed=false) {
+        const ru=lang()==="ru";
+        host.hidden=false;host.removeAttribute("aria-busy");host.dataset.recommendationLang=lang();host.dataset.recommendationStatus=failed?"load-error":"collapsed";
+        host.innerHTML=`<button type="button" class="home-v2-tools" data-action="recommendations-open" aria-expanded="false"><span><strong>${escapeHtml(ru?"Рекомендации сообщества":"Community recommendations")}</strong><small>${escapeHtml(failed?(ru?"Не удалось загрузить. Повторить":"Could not load. Retry"):(ru?"Показать публичные записи":"Show public posts"))}</small></span><b aria-hidden="true">+</b></button>`;
+    }
+    function observeHomeRecommendations(host,context) {
+        if(homeRecommendationObservedHost===host||homeRecommendationOpenedKeys.has(context.key)||typeof IntersectionObserver!=="function")return;
+        stopHomeRecommendationObservation();homeRecommendationObservedHost=host;
+        const generation=homeRecommendationGeneration;
+        const visible=()=>{const r=host.getBoundingClientRect();return host.isConnected&&r.bottom>0&&r.top<window.innerHeight&&r.height>0;};
+        const attempt=()=>{
+            if(homeRecommendationIdle||window.scrollY<=0||document.hidden||accountModalOpen||!visible()||homeRecommendationOpenedKeys.has(context.key))return;
+            homeRecommendationIdle=true;
+            // No initial media/API competition: only a visibly scrolled-to
+            // secondary card, after the next paint and an idle opportunity.
+            requestAnimationFrame(()=>{
+                const idle=()=>{homeRecommendationIdle=false;if(generation!==homeRecommendationGeneration||homeRecommendationObservedHost!==host||homeRecommendationContext()?.key!==context.key||window.scrollY<=0||document.hidden||accountModalOpen||!visible())return;openHomeRecommendations(false);};
+                if(typeof window.requestIdleCallback==="function")window.requestIdleCallback(idle,{timeout:1000});else requestAnimationFrame(idle);
+            });
+        };
+        homeRecommendationObserver=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting))attempt();},{threshold:0});homeRecommendationObserver.observe(host);
+        homeRecommendationScroll=attempt;window.addEventListener("scroll",homeRecommendationScroll,{passive:true});
+    }
+    function syncHomeRecommendations() {
+        if(!import.meta.env.VITE_ACCOUNT_API_URL)return;
+        if(state.route!=="home"){if(homeRecommendationKey||homeRecommendationLoadKey||homeRecommendationObservedHost||homeRecommendationOpenedKeys.size||homeRecommendationBlockedKey)disposeHomeRecommendations(true);return;}
+        const context=homeRecommendationContext();const host=app.querySelector("[data-home-recommendations]");
+        if(!context){if(homeRecommendationKey||homeRecommendationLoadKey||homeRecommendationObservedHost)disposeHomeRecommendations();else if(host)host.hidden=true;return;}
+        if(homeRecommendationKey&&homeRecommendationKey!==context.key)disposeHomeRecommendations();
+        if(!host)return;homeRecommendationKey=context.key;
+        if(homeRecommendationController){homeRecommendationController.attach(host,lang()==="ru"?"ru":"en");return;}
+        if(homeRecommendationLoadKey===context.key){host.hidden=false;host.dataset.recommendationStatus="loading";host.setAttribute("aria-busy","true");if(!host.firstChild)host.textContent=lang()==="ru"?"Загрузка рекомендаций…":"Loading recommendations…";return;}
+        if(!host.firstChild||host.dataset.recommendationLang!==lang()){renderHomeRecommendationPlaceholder(host);host.dataset.recommendationLang=lang();}
+        observeHomeRecommendations(host,context);
+    }
+    function openHomeRecommendations(focusRequested=true) {
+        if(!import.meta.env.VITE_ACCOUNT_API_URL)return;
+        const context=homeRecommendationContext(),host=app.querySelector("[data-home-recommendations]");
+        if(!context||!host||homeRecommendationController||homeRecommendationLoadKey)return;
+        stopHomeRecommendationObservation();homeRecommendationOpenedKeys.add(context.key);homeRecommendationKey=context.key;homeRecommendationLoadKey=context.key;
+        const generation=++homeRecommendationGeneration,current=()=>generation===homeRecommendationGeneration&&homeRecommendationContext()?.key===context.key;
+        host.hidden=false;host.dataset.recommendationStatus="loading";host.setAttribute("aria-busy","true");host.textContent=lang()==="ru"?"Загрузка рекомендаций…":"Loading recommendations…";
+        homeRecommendationModule ||= import("./features/community/recommendations");
+        void homeRecommendationModule.then(({HomeRecommendations})=>{
+            if(!current())return;homeRecommendationLoadKey="";homeRecommendationController=new HomeRecommendations({baseUrl:context.baseUrl,accountId:context.accountId,isCurrent:current,onIdentityFailure:()=>{if(!current())return;homeRecommendationBlockedKey=context.key;disposeHomeRecommendations();void accountSyncController?.initialize();}});
+            const mounted=app.querySelector("[data-home-recommendations]");if(!mounted){disposeHomeRecommendations();return;}
+            homeRecommendationController.attach(mounted,lang()==="ru"?"ru":"en");void homeRecommendationController.start();
+            if(focusRequested&&(!document.activeElement||document.activeElement===document.body))mounted.querySelector("h2")?.focus({preventScroll:true});
+        }).catch(()=>{homeRecommendationModule=null;if(!current())return;homeRecommendationLoadKey="";const mounted=app.querySelector("[data-home-recommendations]");if(mounted){mounted.removeAttribute("aria-busy");renderHomeRecommendationPlaceholder(mounted,true);}});
+    }
+    function communityContext() {
+        const account = accountView?.account, baseUrl = accountSyncController?.apiBase;
+        if (state.route !== "community" || !communityFeatureAvailable() || !account || !baseUrl || !communitySession?.current() ||
+            !localProgressOwnership?.canUse(account.id) || ["checking", "needs-bind"].includes(accountView?.status)) return null;
+        const key = `${baseUrl}|${account.id}`;
+        if (key === communityBlockedKey) return null;
+        return { accountId: account.id, baseUrl, key };
+    }
+    function disposeCommunity() {
+        communityGeneration += 1;
+        communityController?.dispose();
+        communityController = null;
+        communityControllerKey = "";
+        communityLoadKey = "";
+        communityLoadError = false;
+    }
+    function invalidateCommunitySession() {
+        disposeCommunity();disposeHomeRecommendations();
+        if (state.route === "community") renderStudyUpdate({ scrollPolicy:STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot:captureViewport() });
+    }
+    function beginCommunityTransition() {
+        communityTransition = communitySession?.begin() || null;
+        invalidateCommunitySession();
+        return communityTransition;
+    }
+    function finishCommunityTransition(generation) {
+        communitySession?.finish(generation);
+        communityTransition = null;
+        communityIdentityKnown = false;
+        invalidateCommunitySession();
+    }
+    function renderCommunityFallback(status, title, copy, signIn = false, retry = false) {
+        const ru = lang() === "ru";
+        return `<section class="page community-page" data-community-view="${escapeAttr(status)}"><div class="section-head"><div><h1>${escapeHtml(ru ? "Сообщество" : "Community")}</h1><p>${escapeHtml(ru ? "Общайся об изучении японского." : "Connect over learning Japanese.")}</p></div></div><article class="study-card"><h2>${escapeHtml(title)}</h2><p role="status">${escapeHtml(copy)}</p><div class="actions">${signIn ? `<button class="btn primary" data-action="account-open">${escapeHtml(ru ? "Войти / Настроить аккаунт" : "Sign in / Set up account")}</button>` : ""}${retry ? `<button class="btn ghost" data-action="community-retry">${escapeHtml(ru ? "Повторить" : "Retry")}</button>` : ""}<button class="btn ghost" data-action="route" data-route="home">${escapeHtml(ru ? "К обучению" : "Back to learning")}</button></div></article></section>`;
+    }
+    function renderCommunityPage() {
+        const ru = lang() === "ru";
+        if (!import.meta.env.VITE_ACCOUNT_API_URL) return renderCommunityFallback("unavailable", ru ? "Сообщество не подключено" : "Community is not connected", ru ? "Продолжайте обучение в гостевом режиме." : "You can keep learning as a guest.");
+        const context = communityContext();
+        if (!context) {
+            if (communityController || communityLoadKey) disposeCommunity();
+            if (communityBlockedKey || !communitySession?.current() || accountView?.problem === "local-owner-changed" || !localProgressOwnership?.canUse())
+                return renderCommunityFallback("error", ru ? "Проверь аккаунт" : "Check your account", ru ? "Аккаунт изменился. Обнови страницу или проверь вход. Учебные данные не публикуются." : "The account changed. Reload or check your sign-in. Learning data is not published.", Boolean(import.meta.env.VITE_ACCOUNT_API_URL), true);
+            if (!communityFeatureAvailable()) {
+                if (import.meta.env.VITE_ACCOUNT_API_URL && (!accountView || accountView.status === "checking"))
+                    return renderCommunityFallback("loading", ru ? "Проверяем доступность" : "Checking availability", ru ? "Подключаемся к настройкам сервера…" : "Checking server settings…");
+                return renderCommunityFallback("unavailable", ru ? "Сообщество не подключено" : "Community is not connected", ru ? "В этой версии сообщество отключено. Продолжай учиться в гостевом режиме." : "Community is disabled in this build. You can keep learning as a guest.");
+            }
+            return renderCommunityFallback("guest", ru ? "Войди, чтобы участвовать" : "Sign in to participate", ru ? "Участие добровольно. После входа выбери отдельный публичный псевдоним. Личный прогресс не публикуется." : "Participation is optional. After sign-in, choose a separate public nickname. Your learning progress is private.", true);
+        }
+        if (communityController && communityControllerKey === context.key) return communityController.render(ru ? "ru" : "en");
+        if (communityController && communityControllerKey !== context.key) disposeCommunity();
+        if (communityLoadError) return renderCommunityFallback("error", ru ? "Не удалось загрузить сообщество" : "Community could not load", ru ? "Проверь подключение и повтори попытку." : "Check your connection and try again.", false, true);
+        if (communityLoadKey !== context.key) {
+            communityLoadKey = context.key;
+            const generation = ++communityGeneration;
+            const current = () => generation === communityGeneration && communityContext()?.key === context.key;
+            communityModulePromise ||= import("./features/community/community");
+            void communityModulePromise.then(({CommunityController}) => {
+                if (!current()) return;
+                communityControllerKey = context.key;
+                communityController = new CommunityController({ baseUrl:context.baseUrl, accountId:context.accountId, isCurrent:current,
+                    onChange: () => { if(current()) renderStudyUpdate({ scrollPolicy:STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot:captureViewport() }); },
+                    onIdentityMismatch: () => { if(!current())return; communityBlockedKey=context.key; disposeCommunity(); render(); void accountSyncController?.initialize(); } });
+                void communityController.start();
+            }).catch(error => {
+                communityModulePromise = null;
+                if (!current()) return;
+                communityLoadKey = "";
+                communityLoadError = true;
+                console.warn("Community module unavailable.", error);
+                render();
+            });
+        }
+        return renderCommunityFallback("loading", ru ? "Загружаем сообщество" : "Loading Community", ru ? "Пожалуйста, подожди…" : "Please wait…");
+    }
     function localRecoverySnapshot() {
         return { progress: state.progress, customization: state.customization, eva: state.evaRuntime };
     }
@@ -7294,12 +7491,13 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (!localOwnerWarningShown || saveLatest) localProgressOwnership?.saveRecovery(localRecoverySnapshot());
         if (localOwnerWarningShown) return;
         localOwnerWarningShown = true;
+        disposeCommunity();disposeHomeRecommendations();
         accountUIError = "local-owner-changed";
         syncAccountChrome();
         // The user can still export this tab's in-memory progress. Never reload
         // automatically or replace it with a different account's data.
         toast(lang() === "ru" ? "Другой вкладкой изменён локальный аккаунт. Сохрани прогресс этой вкладки и обнови страницу." : "Another tab changed the local account. Export this tab's progress and reload.");
-        if (accountModalOpen) render();
+        if (accountModalOpen || state.route === "community") render();
     }
     function canUseAccountProgress(accountId) {
         if (!localProgressOwnership?.canUse()) { noteLocalOwnerChange(); return false; }
@@ -7312,7 +7510,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return saved;
     }
     function accountSyncSafeRoute() {
-        return Boolean(state.progress && ["home", "stats", "dictionary", "about", "download", "achievements"].includes(state.route)
+        return Boolean(state.progress && ["home", "stats", "dictionary", "about", "download", "achievements", "community"].includes(state.route)
             && !state.detailCardId && !state.finalTestModal && (!isRewardModalVisible() || accountModalOpen));
     }
     function applyAccountProgress(candidate, accountId) {
@@ -7391,17 +7589,38 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             applyProgress: applyAccountProgress, canApplyProgress: accountSyncSafeRoute,
             canUseProgress: canUseAccountProgress, claimProgress: (accountId, progress) => applyAccountProgress(progress, accountId),
             onChange: view => {
+                const priorKey = communityContext()?.key || "";
                 accountView = view;
+                if (["guest","synced","needs-bind"].includes(view.status)) {
+                    const identity = view.account?.id || null;
+                    if (communityIdentityKnown && communityIdentity !== identity && !communityTransition && communitySession?.current()) {
+                        communitySession.observedChange();
+                        disposeCommunity();
+                    }
+                    communityIdentityKnown = true;
+                    communityIdentity = identity;
+                }
                 syncAccountChrome();
-                if (accountModalOpen) renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot: captureViewport() });
+                syncCommunityNav();
+                const nextKey = communityContext()?.key || "";
+                if ((communityController || communityLoadKey) && (communityControllerKey || communityLoadKey) !== nextKey) disposeCommunity();
+                if (accountModalOpen || state.route === "community" && (priorKey !== nextKey || !communityController))
+                    renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot: captureViewport() });
             } });
         accountView = accountSyncController.getView();
         syncAccountChrome();
+        syncCommunityNav();
         if (accountModalOpen) render();
         const url = new URL(location.href);
         if (url.searchParams.has("account")) {
             accountModalOpen = true;
             const status = url.searchParams.get("account");
+            // OAuth returns in the originating tab. Settle only its opaque token.
+            try {
+                const generation = sessionStorage.getItem(COMMUNITY_OAUTH_TRANSITION);
+                sessionStorage.removeItem(COMMUNITY_OAUTH_TRANSITION);
+                if (generation) finishCommunityTransition(generation);
+            } catch { invalidateCommunitySession(); }
             if (status && status !== "connected") accountUIError = "signin-failed";
             url.searchParams.delete("account");
             history.replaceState(null, "", url.pathname + url.search + url.hash);
@@ -7413,6 +7632,18 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function accountPreviewInfoEnabled() {
         return import.meta.env.VITE_ACCOUNT_PREVIEW_INFO === "1";
     }
+    function accountProviderLabel(provider, ru) {
+        return ({ yandex:ru?"Яндекс ID":"Yandex ID", google:"Google", github:"GitHub", email:ru?"Почта":"Email", test:ru?"Тест":"Test" }[provider] || (ru?"Аккаунт":"Account"));
+    }
+    function accountIdentityMarkup(view, ru) {
+        const account=view.account;
+        if(!account)return "";
+        const provider=accountProviderLabel(account.provider,ru);
+        const name=typeof account.name==="string"&&account.name.trim()?account.name:(ru?"Имя не передано":"No name provided");
+        const uncertain=["checking","offline","error"].includes(view.status);
+        const label=uncertain?(ru?"Последний известный профиль":"Last known profile"):(ru?"Вы вошли через":"Signed in with");
+        return `<div class="account-identity" data-account-identity><p class="label">${escapeHtml(label)} <strong data-account-provider-label>${escapeHtml(provider)}</strong></p><strong data-account-display-name>${escapeHtml(name)}</strong><p class="label">${escapeHtml(ru?"Отображается имя, переданное сервисом входа. Отдельный логин и адрес почты не сохраняются.":"This is the name supplied by the sign-in provider. A separate login name and email address are not stored.")}</p></div>`;
+    }
     function syncAccountChrome() {
         const button = document.querySelector(".header-account-cta");
         if (!button) return;
@@ -7420,9 +7651,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         button.hidden = !enabled;
         if (!enabled) return;
         const ru = lang() === "ru", signedIn = Boolean(accountView?.account);
-        const first = signedIn ? (ru ? "Аккаунт" : "Account") : import.meta.env.VITE_ACCOUNT_API_URL ? (ru ? "Войти" : "Sign in") : (ru ? "Вход скоро" : "Sign-in soon");
+        const first = signedIn ? accountProviderLabel(accountView.account.provider,ru) : import.meta.env.VITE_ACCOUNT_API_URL ? (ru ? "Войти" : "Sign in") : (ru ? "Вход скоро" : "Sign-in soon");
         const status = localOwnerWarningShown ? "local-owner-changed" : accountView?.status || "guest";
-        const syncLabel = ({offline:ru?"Офлайн":"Offline",error:ru?"Проверить":"Check sync",syncing:ru?"Синхронизация":"Syncing","needs-bind":ru?"Перенести прогресс":"Transfer progress","local-owner-changed":ru?"Нужно обновить":"Reload needed",deferred:ru?"Ожидает":"Pending"}[status] || (ru?"Автосинхронизация":"Auto sync"));
+        const syncLabel = ({checking:ru?"Проверка входа":"Checking sign-in",offline:ru?"Офлайн":"Offline",error:ru?"Проверить":"Check sync",syncing:ru?"Синхронизация":"Syncing","needs-bind":ru?"Перенести прогресс":"Transfer progress","local-owner-changed":ru?"Нужно обновить":"Reload needed",deferred:ru?"Ожидает":"Pending"}[status] || (ru?"Автосинхронизация":"Auto sync"));
         button.dataset.accountSyncStatus = status;
         const second = localOwnerWarningShown ? (ru ? "Нужно обновить" : "Reload needed") : signedIn ? syncLabel : import.meta.env.VITE_ACCOUNT_API_URL ? (ru ? "Создать аккаунт" : "Create account") : (ru ? "Подробнее" : "Learn more");
         button.querySelector("strong").textContent = first;
@@ -7431,6 +7662,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function closeAccountModal() {
         accountModalOpen = false;
+        accountSwitchRequested=false;
         accountDeleteConfirm = false;
         accountEmailStep = ""; accountEmailAddress = ""; accountEmailResendAt = 0; accountEmailBusy = false;
         renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot: captureViewport() });
@@ -7466,6 +7698,14 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const readings = Object.keys(p.readingExercises || {}).length;
         return ru ? `${count} карточек кандзи · ${readings} заданий чтения · ${Number(p.xp || 0)} XP` : `${count} kanji cards · ${readings} reading exercises · ${Number(p.xp || 0)} XP`;
     }
+    function accountProviderIcon(id) {
+        if(id==="yandex")return `<img class="account-provider-icon account-provider-icon-yandex" data-account-provider-icon="yandex" src="/assets/brand/yandex-id.svg" width="32" height="32" alt="" aria-hidden="true" decoding="async">`;
+        if(id==="email")return `<svg class="account-provider-icon account-provider-icon-email" data-account-provider-icon="email" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5.5" width="18" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m4.5 7 7.5 6 7.5-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+        return "";
+    }
+    function accountEmailBetaNotice(ru) {
+        return `<p class="account-email-beta-note" data-account-email-beta>${escapeHtml(ru?"Вход по коду из почты (бета): это отдельный аккаунт, он не объединяется автоматически с Яндекс ID. Вводи одноразовый код самостоятельно, никому его не сообщай.":"Email code sign-in (beta): this is a separate account and is not automatically merged with Yandex ID. Enter the one-time code yourself and never share it.")}</p>`;
+    }
     function renderAccountEmailForm(ru, demoOnly) {
         const code = accountEmailStep === "code";
         const busy = accountEmailBusy;
@@ -7473,7 +7713,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         const email = escapeAttr(accountEmailAddress);
         const notice = demoOnly ? (ru?"Только вымышленные адреса @example.test. Реальные письма не отправляются.":"Use synthetic @example.test addresses only. No real email is sent.") : "";
         const status = code ? (ru?"Если адрес доступен, на него отправлен одноразовый код. Он действует 5 минут.":"If the address is available, a one-time code was sent. It expires in 5 minutes.") : (ru?"Введи адрес электронной почты. Получишь одноразовый код для входа или создания аккаунта без пароля.":"Enter your email address to receive a one-time code for signing in or creating an account without a password.");
-        return `<div class="account-email-panel"><p>${escapeHtml(status)}</p>${notice?`<p class="account-demo-note">${escapeHtml(notice)}</p>`:""}<form data-account-email-form="${code?"account-email-verify":"account-email-send"}" class="account-email-form">
+        return `<div class="account-email-panel"><p>${escapeHtml(status)}</p>${accountEmailBetaNotice(ru)}${notice?`<p class="account-demo-note">${escapeHtml(notice)}</p>`:""}<form data-account-email-form="${code?"account-email-verify":"account-email-send"}" class="account-email-form">
           <label for="accountEmailAddress">${escapeHtml(emailLabel)}</label><input id="accountEmailAddress" name="email" type="email" autocomplete="email" maxlength="254" value="${email}" required ${code?"readonly":""} ${busy?"disabled":""}>
           ${code?`<label for="accountEmailCode">${escapeHtml(ru?"Код из письма":"Code from email")}</label><input id="accountEmailCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required ${busy?"disabled":""}>`:""}
           <button class="btn primary" type="submit" ${busy?"disabled":""}>${escapeHtml(busy?(ru?"Подожди…":"Please wait…"):code?(ru?"Подтвердить код":"Verify code"):(ru?"Получить код":"Send code"))}</button></form>
@@ -7519,25 +7759,26 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 content = renderAccountEmailForm(ru,demoOnly);
             } else {
                 content = `<p>${escapeHtml(guestCopy)}</p>
-                  ${demoNotice}<div class="account-provider-list">${view.providers.map(provider => provider.id === "email"
-                    ? `<button class="btn primary account-provider" type="button" data-action="account-email-open" ${busy?"disabled":""}>${escapeHtml(ru?"Войти по коду из почты":"Sign in with email code")}</button>`
-                    : `<button class="btn primary account-provider" type="button" data-action="account-login" data-provider="${escapeAttr(provider.id)}" ${busy?"disabled":""}>${escapeHtml(ru ? `Войти через ${providerName(provider)}` : `Sign in with ${providerName(provider)}`)}</button>`).join("")}</div>
+                  ${demoNotice}${view.providers.length?`<p class="account-provider-heading">${escapeHtml(ru?"Войти с помощью":"Sign in with")}</p>`:""}<div class="account-provider-list">${view.providers.map(provider => provider.id === "email"
+                    ? `<button class="btn primary account-provider" type="button" data-action="account-email-open" ${busy?"disabled":""}>${accountProviderIcon("email")}<span>${escapeHtml(ru?"Вход по коду из почты (бета)":"Email code sign-in (beta)")}</span></button>`
+                    : `<button class="btn ${provider.id==="yandex"?"ghost account-provider-yandex":"primary"} account-provider" type="button" data-action="account-login" data-provider="${escapeAttr(provider.id)}" ${busy?"disabled":""}>${accountProviderIcon(provider.id)}<span>${escapeHtml(ru ? `Войти через ${providerName(provider)}` : `Sign in with ${providerName(provider)}`)}</span></button>`).join("")}</div>${emailEnabled?accountEmailBetaNotice(ru):""}
                   ${!busy && !view.providers.length ? `<button class="btn ghost" type="button" data-action="account-retry">${escapeHtml(ru?"Повторить подключение":"Retry connection")}</button>` : ""}`;
             }
+            if(accountSwitchRequested)content += `<p class="account-warning" data-account-switch-note>${escapeHtml(ru?"Выберите нужный профиль при следующем входе. Если сервис автоматически выбирает прежний профиль, переключитесь на его стороне. Flash Kanji не завершает сессию вне приложения.":"Choose the intended profile on your next sign-in. If the provider automatically selects the previous profile, switch accounts with the provider. Flash Kanji does not sign you out of the external service.")}</p>`;
             content += `<button type="button" class="btn ghost account-continue-guest" data-action="account-continue-guest" ${accountEmailBusy?"disabled":""}>${escapeHtml(ru?"Продолжить как гость":"Continue as guest")}</button>`;
         } else if (view.pending) {
             const cloud = view.pending.progress;
-            content = `<strong class="account-identity">${escapeHtml(view.account.name)} · ${escapeHtml(view.account.provider)}</strong>
+            content = `${accountIdentityMarkup(view,ru)}
               ${view.previousAccount ? `<p class="account-warning">${escapeHtml(ru ? "На устройстве есть прогресс из другого аккаунта. Ничего не отправляю автоматически." : "This device has progress associated with another account. Nothing is transferred automatically.")}</p>` : ""}
               <div class="account-progress-summary"><b>${escapeHtml(ru?"На устройстве":"On this device")}</b><span>${escapeHtml(local)}</span>${cloud ? `<b>${escapeHtml(ru?"В аккаунте":"In your account")}</b><span>${escapeHtml(accountProgressSummary(cloud,ru))}</span>` : ""}</div>
               <p>${escapeHtml(ru ? "Подтверди перенос. Перед применением сохраню резервную копию в этом браузере." : "Confirm the transfer. A recovery copy will be saved in this browser before changes.")}</p>
               <p class="account-consent-note">${escapeHtml(ru ? "Выбирая перенос, ты разрешаешь сохранить учебный прогресс в облачном аккаунте. Это отдельное от входа согласие." : "Choosing a transfer authorizes saving learning progress in your cloud account. This is separate from signing in.")}</p>
-              <div class="account-actions">${cloud ? `<button class="btn primary" data-action="account-bind" data-choice="merge" ${busy?"disabled":""}>${escapeHtml(ru?"Объединить прогресс":"Merge both")}</button><button class="btn ghost" data-action="account-bind" data-choice="cloud" ${busy?"disabled":""}>${escapeHtml(ru?"Взять облачную копию":"Use cloud copy")}</button>` : `<button class="btn primary" data-action="account-bind" data-choice="local" ${busy?"disabled":""}>${escapeHtml(ru?"Перенести этот прогресс":"Upload this progress")}</button>`}<button class="btn ghost" data-action="account-logout" ${busy?"disabled":""}>${escapeHtml(ru?"Остаться гостем":"Stay a guest")}</button></div>`;
+              <div class="account-actions">${cloud ? `<button class="btn primary" data-action="account-bind" data-choice="merge" ${busy?"disabled":""}>${escapeHtml(ru?"Объединить прогресс":"Merge both")}</button><button class="btn ghost" data-action="account-bind" data-choice="cloud" ${busy?"disabled":""}>${escapeHtml(ru?"Взять облачную копию":"Use cloud copy")}</button>` : `<button class="btn primary" data-action="account-bind" data-choice="local" ${busy?"disabled":""}>${escapeHtml(ru?"Перенести этот прогресс":"Upload this progress")}</button>`}<button class="btn ghost" data-action="account-logout" ${busy?"disabled":""}>${escapeHtml(ru?"Остаться гостем":"Stay a guest")}</button><button class="btn ghost" type="button" data-action="account-switch" ${busy?"disabled":""}>${escapeHtml(ru?"Сменить аккаунт":"Switch account")}</button></div>`;
         } else {
-            content = `<strong class="account-identity">${escapeHtml(view.account.name)} · ${escapeHtml(view.account.provider)}</strong><p>${escapeHtml(local)}</p>
+            content = `${accountIdentityMarkup(view,ru)}<p>${escapeHtml(local)}</p>
               <p class="account-last-sync">${escapeHtml(view.lastSyncAt ? (ru ? "Последняя синхронизация: " : "Last sync: ") + new Date(view.lastSyncAt).toLocaleString(lang()==="ru"?"ru-RU":"en-US") : (ru?"Прогресс пока локальный":"Progress is local so far"))}</p>
-              <div class="account-actions"><button class="btn primary" data-action="account-sync-now" ${busy?"disabled":""}>${escapeHtml(ru?"Синхронизировать сейчас":"Sync now")}</button><button class="btn ghost" data-action="account-logout" ${busy?"disabled":""}>${escapeHtml(ru?"Выйти":"Sign out")}</button></div>
-              <p class="label">${escapeHtml(ru?"Выход не удаляет прогресс на устройстве.":"Signing out does not delete progress on this device.")}</p><details class="account-privacy"><summary>${escapeHtml(ru?"Управление данными аккаунта":"Account data controls")}</summary><button class="btn ghost" data-action="account-export" ${busy?"disabled":""}>${escapeHtml(ru?"Скачать облачную копию":"Export cloud copy")}</button><button class="btn ghost account-danger" data-action="account-delete" ${busy?"disabled":""}>${escapeHtml(ru?"Удалить облачный аккаунт":"Delete cloud account")}</button></details>`;
+              <div class="account-actions"><button class="btn primary" data-action="account-sync-now" ${busy?"disabled":""}>${escapeHtml(ru?"Синхронизировать сейчас":"Sync now")}</button><button class="btn ghost" data-action="account-logout" ${busy?"disabled":""}>${escapeHtml(ru?"Выйти":"Sign out")}</button><button class="btn ghost" type="button" data-action="account-switch" ${busy?"disabled":""}>${escapeHtml(ru?"Сменить аккаунт":"Switch account")}</button></div>
+              <p class="label">${escapeHtml(ru?"Выход и смена аккаунта не удаляют текущий локальный прогресс. При входе в другой аккаунт его перенос требует отдельного подтверждения; данные не объединяются автоматически. Перед переносом сохраняется резервная копия.":"Signing out or switching accounts keeps your current local progress. Signing in to a different account requires a separate transfer choice; data is not merged automatically. A recovery copy is saved before transfer.")}</p><details class="account-privacy"><summary>${escapeHtml(ru?"Управление данными аккаунта":"Account data controls")}</summary><button class="btn ghost" data-action="account-export" ${busy?"disabled":""}>${escapeHtml(ru?"Скачать облачную копию":"Export cloud copy")}</button><button class="btn ghost account-danger" data-action="account-delete" ${busy?"disabled":""}>${escapeHtml(ru?"Удалить облачный аккаунт":"Delete cloud account")}</button></details>`;
         }
         const confirmDelete = accountDeleteConfirm && view.account ? `<div class="account-warning" role="alert"><strong>${escapeHtml(ru?"Удалить облачный аккаунт?":"Delete the cloud account?")}</strong><p>${escapeHtml(ru?"Облачные данные будут удалены, а другие устройства выйдут из аккаунта. Локальный прогресс останется. Это действие нельзя отменить из приложения.":"Cloud data will be removed and other devices signed out. Local progress stays. This cannot be undone inside the app.")}</p><div class="account-actions"><button class="btn ghost account-danger" data-action="account-delete-confirm">${escapeHtml(ru?"Да, удалить облачные данные":"Yes, delete cloud data")}</button><button class="btn ghost" data-action="account-delete-cancel">${escapeHtml(ru?"Отмена":"Cancel")}</button></div></div>` : "";
         return `<div class="account-modal-backdrop ym-hide-content ym-disable-keys" role="presentation"><section class="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-modal-title" tabindex="-1"><div class="account-modal-heading"><h2 id="account-modal-title">${escapeHtml(ru?"Аккаунт Flash Kanji":"Flash Kanji account")}</h2><button class="icon-btn" type="button" data-action="account-close" aria-label="${escapeAttr(ru?"Закрыть":"Close")}">×</button></div><p class="pill account-status" role="status" data-account-status="${escapeAttr(view.status)}">${escapeHtml(statusText)}</p>${problem?`<p class="account-warning" role="alert">${escapeHtml(accountProblemCopy(problem,ru))}</p>`:""}${content}${confirmDelete}${view.hasBackup?`<button class="text-button" type="button" data-action="account-backup">${escapeHtml(ru?"Скачать резервную копию до переноса":"Download recovery copy")}</button>`:""}${localProgressOwnership?.hasRecovery()?`<button class="text-button" type="button" data-action="account-local-recovery">${escapeHtml(ru?"Скачать локальную резервную копию другой вкладки":"Download a local recovery copy from another tab")}</button>`:""}${privacyDisclosure}<a href="/privacy/" class="text-button">${escapeHtml(ru ? "Политика конфиденциальности" : "Privacy policy")}</a></section></div>`;
@@ -7566,7 +7807,13 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 else if (["offline","error"].includes(accountView?.status) && !accountView?.account) void accountSyncController?.initialize();
             } else if (["account-close","account-continue-guest"].includes(action)) closeAccountModal();
             else if (action === "account-retry") await accountSyncController.initialize();
-            else if (action === "account-login") location.assign(accountSyncController.loginUrl(target.dataset.provider));
+            else if (action === "account-login") {
+                const url = accountSyncController.loginUrl(target.dataset.provider);
+                accountSwitchRequested=false;
+                const generation = beginCommunityTransition();
+                try { if(generation)sessionStorage.setItem(COMMUNITY_OAUTH_TRANSITION,generation); location.assign(url); }
+                catch(error) { finishCommunityTransition(generation); throw error; }
+            }
             else if (action === "account-email-open") { if(!accountView?.providers?.some(provider=>provider.id==="email"))return; accountEmailStep="email"; render(); focusAccountEmailField(); }
             else if (action === "account-email-back") { accountEmailStep=accountEmailStep==="code"?"email":""; render(); if(accountEmailStep)focusAccountEmailField(); }
             else if (action === "account-email-send" || action === "account-email-resend" || action === "account-email-verify") {
@@ -7578,7 +7825,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 accountEmailBusy = true; render();
                 try {
                     if (action === "account-email-verify") {
-                        await accountSyncController.verifyEmailCode(accountEmailAddress,code);
+                        const generation = beginCommunityTransition();
+                        try { await accountSyncController.verifyEmailCode(accountEmailAddress,code); }
+                        finally { finishCommunityTransition(generation); }
                         accountEmailStep=""; accountEmailAddress=""; accountEmailResendAt=0;
                     } else {
                         await accountSyncController.requestEmailCode(accountEmailAddress);
@@ -7595,12 +7844,17 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 }
             }
             else if (action === "account-sync-now") await accountSyncController.syncNow(true);
-            else if (action === "account-logout") { accountDeleteConfirm = false; await accountSyncController.logout(); }
+            else if (action === "account-logout" || action === "account-switch") {
+                accountDeleteConfirm = false;accountSwitchRequested=action==="account-switch";
+                const generation=beginCommunityTransition();
+                try { await accountSyncController.logout(); } finally { finishCommunityTransition(generation); }
+                if(accountModalOpen)render();
+            }
             else if (action === "account-export") saveAccountDownload(await accountSyncController.exportAccount(), "FlashKanji-cloud-export.json");
             else if (action === "account-backup") { const backup=await accountSyncController.downloadBackup();if(backup)saveAccountDownload({progress:backup.latest.local, cloudProgress:backup.latest.cloud, recovery:backup},"FlashKanji-recovery-backup.json"); }
             else if (action === "account-delete") { accountDeleteConfirm = true; render(); }
             else if (action === "account-delete-cancel") { accountDeleteConfirm = false; render(); }
-            else if (action === "account-delete-confirm" && accountDeleteConfirm) { accountDeleteConfirm = false; await accountSyncController.deleteAccount(); }
+            else if (action === "account-delete-confirm" && accountDeleteConfirm) { accountDeleteConfirm = false; const generation=beginCommunityTransition(); try { await accountSyncController.deleteAccount(); } finally { finishCommunityTransition(generation); } }
         } catch(error) {
             accountUIError = error instanceof Error ? error.message : "sync-failed";
             if(accountModalOpen)render();
@@ -8209,6 +8463,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 { route: "stats", focus: "shop-panel", icon: "◈", title: ru ? "Магазин" : "Shop", text: ru ? "Moon Fragments и предметы." : "Moon Fragments and items." }
             ],
             more: [
+                ...(communityFeatureAvailable() ? [{ route: "community", focus: "", icon: "◎", title: ru ? "Сообщество" : "Community", text: ru ? "Лента и подписки." : "Feed and following." }] : []),
                 { route: "writing", focus: "writing-canvas", icon: "筆", title: ru ? "Письмо" : "Writing", text: ru ? "Практика написания." : "Writing practice." },
                 { route: "stats", focus: "stats-top", icon: "▥", title: ru ? "Профиль" : "Profile", text: ru ? "Статистика, награды и прогресс." : "Stats, achievements, and progress." },
                 { route: "eva-room", focus: "eva-room", icon: "☾", title: ru ? "Комната Евы" : "Eva room", text: ru ? "Диалоги и уютные фоны." : "Dialogue scenes and cozy rooms." },
@@ -8219,6 +8474,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return items[route] || [];
     }
     function navRouteLabel(route) {
+        if (route === "community") return lang() === "ru" ? "Сообщество" : "Community";
         if (route === "more")
             return lang() === "ru" ? "Ещё" : "More";
         if (route === "about")
@@ -8612,7 +8868,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             const active = route === state.route
                 || (route === "learn" && state.route === "textbooks")
                 || (route === "stats" && state.route === "achievements")
-                || (route === "dictionary" && state.route === "kanji");
+                || (route === "dictionary" && state.route === "kanji")
+                || (route === "more" && state.route === "community");
             button.classList.toggle("is-active", active);
             button.classList.toggle("has-menu", Boolean(button.closest(".bottom-nav")) && hasNavMenu(route));
             button.setAttribute("aria-expanded", state.navMenu === route ? "true" : "false");
@@ -8635,6 +8892,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         syncHeaderSocialToggleButton();
         syncSidebarChrome();
         syncAccountChrome();
+        syncCommunityNav();
         if (accountView?.status === "deferred") window.setTimeout(() => accountSyncController?.retryDeferred(), 0);
     }
     function syncStaticChromeLabels() {
@@ -8914,6 +9172,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             ${!isPwaInstalled() ? `<article class="study-card home-install-card"><button class="btn ghost" type="button" data-action="pwa-install">${escapeHtml(installCopy.install)}</button><p class="home-install-hint">${escapeHtml(installCopy.description)}${isIosSafari() ? ` ${escapeHtml(installCopy.iosInstruction)}` : ""}</p></article>` : ""}
           </div>` : `<div id="home-extra-panel" hidden></div>`}
         </section>
+        ${import.meta.env.VITE_ACCOUNT_API_URL?'<section class="home-recommendations ym-hide-content ym-disable-keys" data-home-recommendations hidden></section>':""}
       </section>
     `;
     }
@@ -29022,6 +29281,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function applyRouteMatch(routeMatch) {
         const route = routeMatch.route;
+        if (state.route === "community" && route !== "community") disposeCommunity();
         const params = routeMatch.status === "valid" ? routeMatch.params : {};
         state.routeMatch = routeMatch;
         state.routeNotFound = routeMatch.status === "not-found" ? routeMatch : null;

@@ -91,7 +91,7 @@ try{
  await open('mixed-provider-mobile',mixed,true);
  await openAccount();await guest();await noCredentials();
  await expect(loginButtons()).toHaveCount(1);
- const yandex=modal().locator('[data-action="account-login"][data-provider="yandex"]');await expect(yandex).toBeEnabled();await expect(yandex).toHaveText('Sign in with Yandex');
+ const yandex=modal().locator('[data-action="account-login"][data-provider="yandex"]');await expect(yandex).toBeEnabled();await expect(yandex).toHaveText('Sign in with Yandex');await expect(yandex.locator('[data-account-provider-icon=yandex]')).toHaveAttribute('src','/assets/brand/yandex-id.svg');await expect.poll(()=>yandex.locator('img').evaluate(el=>el.complete&&el.naturalWidth===32)).toBe(true);
  assertLegacy(await state());
  const navigation=page.waitForRequest(r=>r.url()===API+'/api/v1/auth/yandex/start');
  await yandex.click();const req=await navigation;assert.equal(req.method(),'GET');
@@ -104,7 +104,7 @@ try{
   await open(name,mixed,mobile,'block','ru-RU',viewport);await openAccount();await guest();await noCredentials();
   await expect(loginButtons()).toHaveCount(1);
   const yandex=modal().locator('[data-action="account-login"][data-provider="yandex"]');
-  await expect(yandex).toBeVisible();await expect(yandex).toBeEnabled();await expect(yandex).toHaveText('Войти через Яндекс');
+  await expect(yandex).toBeVisible();await expect(yandex).toBeEnabled();await expect(yandex.locator('[data-account-provider-icon=yandex]')).toHaveAttribute('src','/assets/brand/yandex-id.svg');await expect(yandex).toHaveText('Войти через Яндекс');
   const box=await yandex.boundingBox();assert.ok(box&&box.x>=0&&box.x+box.width<=viewport.width,'Localized Yandex control overflows viewport');
   assertLegacy(await state());report.checks.push({name,viewport,yandexOnly:true,localized:true,directCta:true});await close();
  }

@@ -10501,7 +10501,14 @@ body:has(.home-v2[data-home-expanded="false"]) .scroll-position-toggle {display:
 .account-provider-list,.account-actions {display:flex;gap:8px;flex-wrap:wrap;}
 .account-provider-list {display:grid;}
 .account-actions>.btn {flex:1 1 150px;min-height:44px;white-space:normal;}
-.account-provider {min-height:44px;}
+.account-provider {min-height:44px;display:flex;align-items:center;justify-content:center;gap:10px;min-width:0;white-space:normal;}
+.account-provider > span {min-width:0;overflow-wrap:anywhere;}
+.account-provider-icon {width:24px;height:24px;flex:0 0 24px;display:block;}
+.account-provider-heading {font-weight:650;color:var(--text);}
+.account-modal .account-provider-yandex.btn.ghost {background:#fff;color:#111;border-color:#ccc;box-shadow:none;}
+.account-modal .account-provider-yandex.btn.ghost:hover {background:#f4f4f4;color:#111;border-color:#aaa;}
+.account-provider-icon-yandex {width:32px;height:32px;flex:0 0 32px;object-fit:contain;}
+.account-email-beta-note {color:var(--muted);overflow-wrap:anywhere;}
 .account-privacy {padding:10px;border:1px solid var(--line);border-radius:8px;min-width:0;}
 .account-privacy summary {cursor:pointer;color:var(--accent-2);font-size:.87rem;font-weight:700;}
 .account-privacy p,.account-privacy .btn {margin-top:8px;}
@@ -10557,3 +10564,9 @@ body:has(.home-v2[data-home-expanded="false"]) .scroll-position-toggle {display:
 .account-email-form input {width:100%;min-width:0;box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--surface);font-size:16px;}
 .account-email-form input:focus-visible {outline:2px solid #d5ae65;outline-offset:2px;}
 .account-email-form input[name="code"] {font-variant-numeric:tabular-nums;letter-spacing:.18em;}
+
+/* Community remains absent when the deployment flag is disabled. */
+[data-community-nav][hidden] {display:none!important;}
+
+/* Community fallback exists before the lazy feature stylesheet is loaded. */
+.community-page > .study-card { min-height:0; align-content:start; }

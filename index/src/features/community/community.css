@@ -1,0 +1,46 @@
+/* This stylesheet is emitted with the lazily imported Community route. */
+.community-page {max-width: 860px; margin-inline:auto; display:grid; gap:16px; min-width:0;}
+.community-heading {display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap;}
+.community-heading h1,.community-page h2 {margin:0; overflow-wrap:anywhere;}
+.community-heading p {margin:.3rem 0 0; color:var(--muted); line-height:1.45;}
+.community-tabs {display:flex; flex-wrap:wrap; gap:8px; align-items:center;}
+.community-tabs .btn {min-height:44px; flex:1 1 112px; max-width:190px;}
+.community-page .community-card {min-width:0; min-height:0; align-content:start; display:grid; gap:12px; padding:clamp(14px,3vw,22px); border:1px solid var(--line);}
+.community-card p,.community-page small {margin:0; line-height:1.45; overflow-wrap:anywhere;}
+.community-form {display:grid; gap:10px; min-width:0;}
+.community-form label {display:grid; gap:6px; font-size:.9rem; font-weight:650; min-width:0;}
+.community-form input:not([type=checkbox]),.community-form textarea,.community-form select {display:block; width:100%; min-width:0; box-sizing:border-box; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; font-size:16px; min-height:44px;}
+.community-form textarea {resize:vertical; min-height:90px; max-height:220px;}
+.community-form .community-consent {display:flex; align-items:flex-start; gap:10px; font-weight:500; line-height:1.45;}
+.community-consent input {width:20px; height:20px; flex:0 0 auto; accent-color:#cc9d4c;}
+.community-compose-actions,.community-post-actions,.community-list-head,.community-post-head {display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; min-width:0;}
+.community-post-actions {justify-content:flex-start;}
+.community-compose-actions small,.community-post-head time {color:var(--muted); font-size:.8rem;}
+.community-list {display:grid; gap:12px; min-width:0;}
+.community-post-head strong {overflow-wrap:anywhere;}
+.community-post-text {white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; font-size:1rem;}
+.community-official {display:inline-flex; align-items:center; gap:4px; background:#efd49a; color:#211406; font-size:.75rem; font-weight:750; padding:3px 7px; border-radius:999px; vertical-align:middle;}
+.community-official::before {content:"◆";}
+.community-message,.community-confirm,.community-empty {padding:12px; border-radius:9px; border:1px solid var(--line); background:var(--surface); color:var(--text); overflow-wrap:anywhere; margin:0; line-height:1.45;}
+.community-error,.community-confirm {border-color:#c49a46;}
+.community-confirm {display:flex; gap:8px; flex-wrap:wrap; align-items:center;}
+.community-confirm p {flex-basis:100%;}
+.community-page .btn.primary {color:#181106; border-color:#edc377; background:linear-gradient(145deg,#f1d89b,#c69847); box-shadow:none;}
+.community-page .btn.primary:hover {background:#f1d89b;}
+.community-page .btn.ghost {border-color:var(--line); color:var(--text); background:var(--surface); box-shadow:none;}
+.community-page .btn:focus-visible,.community-form input:focus-visible,.community-form textarea:focus-visible,.community-form select:focus-visible {outline:2px solid #d5ae65; outline-offset:3px;}
+.community-page button {min-height:42px; white-space:normal; overflow-wrap:anywhere;}
+.community-report {display:grid; gap:5px;}
+@media (min-width:720px) {.community-search {grid-template-columns:1fr auto; align-items:end;}.community-search button {min-width:100px;}}
+@media (max-width:420px) {.community-page {gap:12px;}.community-tabs .btn {max-width:none; flex-basis:94px;}.community-compose-actions .btn {flex:1 1 130px;}.community-post-actions .btn {flex:1 1 125px;}.community-confirm .btn {flex:1 1 120px;}.community-heading button {width:100%;}}
+
+.community-review-status {justify-self:start; padding:4px 8px; border-radius:8px; border:1px solid var(--line); font-size:.8rem; font-weight:650; color:var(--text);}
+.community-review-status.pending {border-color:#c49a46;}
+.community-review-status.rejected {border-color:#a66a69;}
+
+.community-bilingual-fields,.community-bilingual-content,.community-bilingual-preview{display:grid;gap:8px;min-width:0;align-content:start;}
+.community-bilingual-content p,.community-bilingual-preview p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;}
+.community-bilingual-content small,.community-bilingual-preview small{color:var(--muted);font-size:.8rem;}
+.community-bilingual-preview{padding:10px;border:1px solid var(--line);border-radius:8px;}
+.community-bilingual-preview summary{cursor:pointer;overflow-wrap:anywhere;}
+@media (min-width:720px){.community-bilingual-fields{grid-template-columns:repeat(2,minmax(0,1fr));}}

@@ -40,6 +40,35 @@ beforeEach(()=>{
   vi.stubGlobal("navigator",{onLine:true});
 });
 
+describe("community feature discovery",()=>{
+  it.each([undefined,false,"true",1,true])("does not contact community and enables only explicit boolean true (%s)",async(flag)=>{
+    const fetcher=vi.fn(async(url:RequestInfo|URL)=>{
+      const path=new URL(String(url)).pathname;
+      if(path.endsWith("/config"))return json({enabled:true,providers:[],communityEnabled:flag});
+      if(path.endsWith("/me"))return json({},401);
+      throw Error(`Unexpected request: ${path}`);
+    });
+    const controller=new BrowserAccountSync({baseUrl:"http://127.0.0.1:4231",allowLoopbackTest:true,storage:new MemoryMeta(),fetchImpl:fetcher as typeof fetch,getProgress:localSeed,applyProgress:()=>true,canApplyProgress:()=>true});
+    expect(controller.getView().communityEnabled).toBe(false);await controller.initialize();
+    expect(controller.getView().communityEnabled).toBe(flag===true);
+    expect(controller.getView().account).toBeNull();
+    expect(fetcher.mock.calls.map(([url])=>new URL(String(url)).pathname)).toEqual(["/api/v1/config","/api/v1/me"]);
+  });
+  it("fails closed when config discovery is unavailable or disabled on a subsequent initialization",async()=>{
+    let mode="enabled";
+    const fetcher=vi.fn(async(url:RequestInfo|URL)=>{
+      const path=new URL(String(url)).pathname;
+      if(path.endsWith("/config"))return mode==="unavailable"?json({},503):json({enabled:mode==="enabled",communityEnabled:true,providers:[]});
+      if(path.endsWith("/me"))return json({},401);
+      throw Error(path);
+    });
+    const controller=new BrowserAccountSync({baseUrl:"http://127.0.0.1:4231",allowLoopbackTest:true,storage:new MemoryMeta(),fetchImpl:fetcher as typeof fetch,getProgress:localSeed,applyProgress:()=>true,canApplyProgress:()=>true});
+    await controller.initialize();expect(controller.getView().communityEnabled).toBe(true);
+    mode="unavailable";await controller.initialize();expect(controller.getView().communityEnabled).toBe(false);
+    mode="disabled";await controller.initialize();expect(controller.getView().communityEnabled).toBe(false);
+  });
+});
+
 describe("account sync controller",()=>{
   it("rejects unsafe configuration and does not call API for unconfigured guest",async()=>{
     expect(safeAccountApiBase("http://example.org")).toBe("");

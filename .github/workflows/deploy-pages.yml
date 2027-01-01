@@ -128,6 +128,32 @@ jobs:
         working-directory: index
         run: node tools/test-yandex-account-production.mjs
 
+      - name: Verify final community artifact with isolated browser
+        working-directory: index
+        run: node tools/test-community-production.mjs
+
+      - name: Build final email beta artifact (Yandex and email only)
+        working-directory: index
+        env:
+          VITE_ACCOUNT_API_URL: https://api.flashkanji.space
+          VITE_ACCOUNT_PROVIDER_ALLOWLIST: yandex,email
+          VITE_ACCOUNT_ALLOW_LOCAL_TEST: "0"
+        run: npm run build
+
+      - name: Validate final email beta SEO artifact
+        working-directory: index
+        run: node tools/validate-deploy-seo.mjs
+
+      - name: Verify email beta artifact with isolated browser
+        working-directory: index
+        run: node tools/test-email-beta-production.mjs
+
+      - name: Verify community and email beta coexist with isolated browser
+        working-directory: index
+        env:
+          FK_EXPECT_EMAIL: "1"
+        run: node tools/test-community-production.mjs
+
       - name: Upload failed browser diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
