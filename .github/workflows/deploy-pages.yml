@@ -155,6 +155,10 @@ jobs:
           FK_EXPECT_EMAIL: "1"
         run: node tools/test-community-production.mjs
 
+      - name: Verify consent-gated internal analytics with isolated browser
+        working-directory: index
+        run: node tools/test-private-analytics-production.mjs
+
       - name: Upload failed browser diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

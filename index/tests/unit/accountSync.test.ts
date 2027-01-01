@@ -183,3 +183,16 @@ describe("release authentication provider allowlist",()=>{
   it("does not disable existing sessions, syncing, export or logout from other providers",async()=>{const {c,fetcher,local}=restricted("yandex",true);await c.initialize();expect(c.getView().account).toMatchObject({provider:"email",id:"acct-existing"});expect(c.getView().providers.map(p=>p.id)).toEqual(["yandex"]);expect(c.getView().status).toBe("needs-bind");await c.bind("local");expect(c.getView().status).toBe("synced");await c.syncNow(true);expect((await c.exportAccount() as {account:{id:string}}).account.id).toBe("acct-existing");await c.logout();expect(c.getView().status).toBe("guest");expect(local.xp).toBe(100);expect(fetcher.mock.calls.filter(call=>String(call[0]).includes("/auth/"))).toHaveLength(0);});
   it("validates explicit lists without permitting test provider in production",()=>{expect(parseProviderAllowlist(undefined)).toBeNull();expect([...parseProviderAllowlist(" yandex, google ")!]).toEqual(["yandex","google"]);expect(parseProviderAllowlist("test")?.size).toBe(0);expect([...parseProviderAllowlist("test",true)!]).toEqual(["test"]);expect(parseProviderAllowlist(null)?.size).toBe(0);});
 });
+
+describe("first-party analytics config discovery",()=>{
+ it.each([undefined,false,"true",1,true])("exposes only explicit boolean true (%s), without analytics API calls",async(flag)=>{
+  const fetcher=vi.fn(async(url:RequestInfo|URL)=>{const path=new URL(String(url)).pathname;if(path.endsWith("/config"))return json({enabled:true,providers:[],analyticsEnabled:flag,communityEnabled:false});if(path.endsWith("/me"))return json({},401);throw Error(path);});
+  const controller=new BrowserAccountSync({baseUrl:"http://127.0.0.1:4231",allowLoopbackTest:true,storage:new MemoryMeta(),fetchImpl:fetcher as typeof fetch,getProgress:localSeed,applyProgress:()=>true,canApplyProgress:()=>true});
+  expect(controller.getView().analyticsEnabled).toBe(false);await controller.initialize();expect(controller.getView().analyticsEnabled).toBe(flag===true);expect(controller.getView().status).toBe("guest");expect(fetcher.mock.calls.map(([url])=>new URL(String(url)).pathname)).toEqual(["/api/v1/config","/api/v1/me"]);
+ });
+ it("removes the flag immediately on disabled/unavailable rediscovery",async()=>{
+  let mode="enabled";const fetcher=vi.fn(async(url:RequestInfo|URL)=>{const path=new URL(String(url)).pathname;if(path.endsWith("/config"))return mode==="unavailable"?json({},503):json({enabled:mode==="enabled",analyticsEnabled:true,providers:[]});if(path.endsWith("/me"))return json({},401);throw Error(path);});
+  const controller=new BrowserAccountSync({baseUrl:"http://127.0.0.1:4231",allowLoopbackTest:true,storage:new MemoryMeta(),fetchImpl:fetcher as typeof fetch,getProgress:localSeed,applyProgress:()=>true,canApplyProgress:()=>true});
+  await controller.initialize();expect(controller.getView().analyticsEnabled).toBe(true);mode="unavailable";await controller.initialize();expect(controller.getView().analyticsEnabled).toBe(false);mode="disabled";await controller.initialize();expect(controller.getView().analyticsEnabled).toBe(false);
+ });
+});

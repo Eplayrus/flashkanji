@@ -583,6 +583,10 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     let accountModalOpen = false, accountSwitchRequested = false;
     let accountDeleteConfirm = false;
     let accountView = null;
+    // Independent first-party purpose. No network module is imported until yes + server flag.
+    const FIRST_PARTY_CONSENT_KEY="fk_first_party_analytics_consent_v1",FIRST_PARTY_SESSION_KEY="fk_first_party_analytics_session_v1";
+    let firstPartyClient=null,firstPartyModulePromise=null,firstPartyStarting=false,firstPartyGeneration=0,firstPartyStorageFailed=false,firstPartyLoadFailed=false,firstPartyLastRouteKey="";
+
     let accountUIError = "";
     let accountEmailStep = "", accountEmailAddress = "", accountEmailBusy = false, accountEmailResendAt = 0;
     let localProgressOwnership = null;
@@ -611,6 +615,11 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         state.progress = loadProgress();
         if (import.meta.env.VITE_ACCOUNT_API_URL) communitySession ||= new CommunitySessionGeneration(safeLocalStorage());
         window.addEventListener("storage", event => {
+            if(event.key===FIRST_PARTY_CONSENT_KEY||event.key===null){
+                if(event.key===null||event.newValue!=="yes")stopFirstPartyAnalytics(true);
+                if(event.key===FIRST_PARTY_CONSENT_KEY){firstPartyStorageFailed=false;if(event.newValue==="yes")firstPartyLoadFailed=false;}
+                syncFirstPartyAnalytics();syncFirstPartyChrome();
+            }
             if (event.key === PROGRESS_OWNER_KEY && !localProgressOwnership.canUse()) noteLocalOwnerChange();
             if (communitySession && (event.key === COMMUNITY_SESSION_KEY || event.key === null) && !communitySession.current()) invalidateCommunitySession();
         });
@@ -2091,6 +2100,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 lastError = error;
             }
         }
+        if(lastError instanceof TypeError||lastError?.name==="AbortError")recordFirstPartyEvent("error_network");
         throw lastError || new Error(`Cannot load ${url}`);
     }
     function defaultCustomization() {
@@ -4780,7 +4790,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     // revealing feedback/Next. Idle callbacks are reserved for non-critical saves.
     function commitStudyResult(label, effects, options = {}) {
         options.commit?.();
-        saveProgress({ immediate: true });
+        const persisted=saveProgress({ immediate: true });
         renderStudyUpdate({
             scrollPolicy: options.scrollPolicy || STUDY_SCROLL_POLICY.PRESERVE,
             viewportSnapshot: options.viewportSnapshot || null
@@ -4791,6 +4801,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 result.catch((error) => console.warn(`[Flash Kanji] ${label} failed.`, error));
             }
         });
+        return persisted;
     }
     function claimStudyAction(target) {
         const action = target?.dataset?.action || "";
@@ -5842,6 +5853,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if (!target)
             return;
         const action = target.dataset.action;
+        if (action === "first-party-analytics-choice") { setFirstPartyAnalyticsChoice(target.dataset.fkFirstPartyChoice); return; }
         if (action === "recommendations-open") { openHomeRecommendations(true); return; }
         if (action === "community-retry") {
             if (communitySession && !communitySession.current() && !communityTransition) { location.reload(); return; }
@@ -7175,6 +7187,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 return;
             app.innerHTML = `${html}${renderSiteFooter()}${renderGlobalOverlays()}`;
             syncHomeRecommendations();
+            trackFirstPartyRouteView();
             document.body.classList.toggle("modal-open", Boolean(state.detailCardId || isRewardModalVisible() || state.finalTestModal || state.contactModal || state.pwaInstallHelpVisible || state.changelogModal || accountModalOpen));
             lastRenderedLocation = renderLocation;
             // Replacing the complete page can synchronously clamp the viewport.
@@ -7196,6 +7209,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         }
         catch (error) {
             if (renderContext.isCurrent()) {
+                recordFirstPartyEvent("error_app");
                 console.error(`[Flash Kanji] route=${state.route} build=${BUILD_VERSION}`, error?.stack || error);
                 if (heldAppMinHeight !== null) {
                     app.style.minHeight = heldAppMinHeight;
@@ -7627,6 +7641,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             onChange: view => {
                 const priorKey = communityContext()?.key || "";
                 accountView = view;
+                syncFirstPartyAnalytics();syncFirstPartyChrome();
                 if (["guest","synced","needs-bind"].includes(view.status)) {
                     const identity = view.account?.id || null;
                     if (communityIdentityKnown && communityIdentity !== identity && !communityTransition && communitySession?.current()) {
@@ -7644,6 +7659,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                     renderStudyUpdate({ scrollPolicy: STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot: captureViewport() });
             } });
         accountView = accountSyncController.getView();
+        syncFirstPartyAnalytics();syncFirstPartyChrome();
         syncAccountChrome();
         syncCommunityNav();
         if (accountModalOpen) render();
@@ -8553,6 +8569,116 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
       </li>
     `;
     }
+    function firstPartyAnalyticsAvailable() {
+        const base=accountSyncController?.apiBase;
+        if(accountView?.analyticsEnabled!==true||!base)return false;
+        if(base==="https://api.flashkanji.space")return true;
+        if(import.meta.env.VITE_ACCOUNT_ALLOW_LOCAL_TEST!=="1")return false;
+        try{const u=new URL(base);return u.protocol==="http:"&&["127.0.0.1","localhost","[::1]"].includes(u.hostname)&&u.origin===base;}catch{return false;}
+    }
+    function stopFirstPartyAnalytics(clearMarker=false) {
+        firstPartyGeneration++;firstPartyStarting=false;firstPartyClient?.stop(clearMarker);firstPartyClient=null;firstPartyLastRouteKey="";
+        if(clearMarker)try{sessionStorage.removeItem(FIRST_PARTY_SESSION_KEY);}catch{/* no storage; fail closed */}
+    }
+    function firstPartyChoiceState() {
+        if(firstPartyStorageFailed)return "error";
+        try{const v=localStorage.getItem(FIRST_PARTY_CONSENT_KEY);return v==="yes"||v==="no"?v:"unset";}
+        catch{firstPartyStorageFailed=true;stopFirstPartyAnalytics(true);return "error";}
+    }
+    function firstPartyStorageFailure() {
+        firstPartyStorageFailed=true;stopFirstPartyAnalytics(true);syncFirstPartyChrome();
+    }
+    function firstPartyChoiceVisible() {
+        const saved=firstPartyChoiceState();
+        return firstPartyAnalyticsAvailable()||saved==="yes"||saved==="no";
+    }
+    function setFirstPartyAnalyticsChoice(choice) {
+        if(!["yes","no"].includes(choice))return;
+        // A saved grant must remain revocable even while the server/feature is unavailable.
+        if(!firstPartyAnalyticsAvailable()&&(choice!=="no"||firstPartyChoiceState()!=="yes"))return;
+        if(choice==="no")stopFirstPartyAnalytics(true);
+        try{
+            localStorage.setItem(FIRST_PARTY_CONSENT_KEY,choice);
+            if(localStorage.getItem(FIRST_PARTY_CONSENT_KEY)!==choice)throw Error("consent-not-stored");
+            firstPartyStorageFailed=false;firstPartyLoadFailed=false;
+        }catch{
+            if(choice==="no")try{localStorage.removeItem(FIRST_PARTY_CONSENT_KEY);}catch{/* no storage */}
+            firstPartyStorageFailure();return;
+        }
+        syncFirstPartyAnalytics();syncFirstPartyChrome();
+    }
+    function syncFirstPartyAnalytics() {
+        const choice=firstPartyChoiceState();
+        if(choice!=="yes"){if(firstPartyClient||firstPartyStarting)stopFirstPartyAnalytics(true);return;}
+        if(!firstPartyAnalyticsAvailable()){if(firstPartyClient||firstPartyStarting)stopFirstPartyAnalytics(false);return;}
+        if(firstPartyClient||firstPartyStarting||firstPartyLoadFailed)return;
+        // A previously saved yes is not enough if this origin's storage has become read-only.
+        try{
+            // Never re-write the consent itself: another tab may be declining between reads.
+            const probe="fk_first_party_analytics_storage_probe_v1";localStorage.setItem(probe,"1");
+            if(localStorage.getItem(probe)!=="1")throw Error("consent-storage-unavailable");
+            localStorage.removeItem(probe);
+            if(firstPartyChoiceState()!=="yes")return;
+        }catch{firstPartyStorageFailure();return;}
+        firstPartyStarting=true;const generation=++firstPartyGeneration;
+        firstPartyModulePromise ||= import("./services/anonymousAnalytics");
+        void firstPartyModulePromise.then(({AnonymousAnalytics,analyticsSession,analyticsPageEvent})=>{
+            if(generation!==firstPartyGeneration||firstPartyChoiceState()!=="yes"||!firstPartyAnalyticsAvailable())return;
+            firstPartyStarting=false;
+            const client=new AnonymousAnalytics({baseUrl:accountSyncController.apiBase,allowLoopbackTest:import.meta.env.VITE_ACCOUNT_ALLOW_LOCAL_TEST==="1",consent:firstPartyChoiceState,enabled:firstPartyAnalyticsAvailable,
+                sessionInfo:()=>analyticsSession(document.referrer,location.origin,lang(),window.innerWidth),onStorageFailure:firstPartyStorageFailure});
+            firstPartyClient=client;firstPartyClient.pageEvent=analyticsPageEvent;
+            if(!client.start()){if(firstPartyClient===client){firstPartyClient=null;firstPartyLoadFailed=true;syncFirstPartyChrome();}return;}
+            // Observe the current visible page at the moment of consent, never pre-consent route goals.
+            if(lastRenderedLocation)trackFirstPartyRouteView(false);
+        }).catch(()=>{
+            if(generation!==firstPartyGeneration)return;
+            firstPartyStarting=false;firstPartyModulePromise=null;firstPartyLoadFailed=true;syncFirstPartyChrome();
+        });
+    }
+    function recordFirstPartyEvent(event,dedupeKey) {
+        if(!firstPartyClient)return;
+        firstPartyClient.record(event,dedupeKey);
+    }
+    function trackFirstPartyRouteView(includeRouteGoal=true) {
+        if(!firstPartyClient)return;
+        const key=scrollLocationKey();
+        if(key===firstPartyLastRouteKey)return;
+        firstPartyLastRouteKey=key;
+        recordFirstPartyEvent(firstPartyClient.pageEvent(state.route));
+        if(!includeRouteGoal)return;
+        const match=currentMetrikaRouteMatch();if(!match||match.status!=="valid")return;
+        const params=match.params||{},route=match.route,subroute=String(params.subroute||"").toLowerCase();
+        if(route==="review")recordFirstPartyEvent("review_open");
+        else if(route==="kanji")recordFirstPartyEvent("kanji_open");
+        else if(route==="jlpt-lesson"||route==="learn"&&["lesson","legacy"].includes(String(params.view||"")))recordFirstPartyEvent("lesson_open");
+        else if(route==="textbooks"){
+            if(["final","final-test"].includes(subroute))recordFirstPartyEvent("final_test_start");
+            else if(params.level&&isTextbookLessonMetrikaSubroute(subroute)||params.course&&/^lesson-\d+$/i.test(subroute))recordFirstPartyEvent("lesson_open");
+        }
+    }
+    function firstPartyStatusCopy(ru,state) {
+        if(state==="yes"&&!firstPartyAnalyticsAvailable())return ru?"Согласие сохранено, но счётчики сейчас выключены. Вы можете отозвать согласие.":"Consent is saved, but counters are currently off. You can withdraw consent.";
+        return ({
+            yes:firstPartyLoadFailed?(ru?"Согласие сохранено, счётчики пока недоступны.":"Consent saved; counters are temporarily unavailable."):(ru?"Внутренняя статистика разрешена. Выбор можно изменить.":"Internal statistics allowed. You can change your choice."),
+            no:ru?"Внутренняя статистика выключена.":"Internal statistics declined.",
+            unset:ru?"Внутренняя статистика выключена, пока вы её не разрешите.":"Internal statistics are off until you allow them.",
+            error:ru?"Не удалось сохранить выбор. Внутренняя статистика выключена.":"Could not save your choice. Internal statistics are off."
+        })[state];
+    }
+    function renderFirstPartyChoice(ru) {
+        const available=firstPartyAnalyticsAvailable(),choice=firstPartyChoiceState();
+        if(!available&&choice!=="yes"&&choice!=="no")return "";
+        return `<div class="first-party-analytics-choice" data-fk-first-party-panel data-fk-first-party-available="${available}"><strong>${escapeHtml(ru?"Внутренняя статистика сайта (необязательно)":"Internal site statistics (optional)")}</strong><p>${escapeHtml(ru?"Анонимные суммарные счётчики сеансов приложения и учебных действий, а не число уникальных пользователей или всех посещений. Без идентификаторов, текста, ответов или адресов страниц.":"Anonymous aggregate counts of app sessions and learning actions, not unique users or all visits. No identifiers, text, answers or page URLs.")}</p>${available||choice==="yes"?`<div class="analytics-choice-actions">${available?`<button type="button" class="btn ghost" data-action="first-party-analytics-choice" data-fk-first-party-choice="yes" aria-pressed="${choice==="yes"}">${escapeHtml(ru?"Разрешить":"Allow")}</button>`:""}<button type="button" class="btn ghost" data-action="first-party-analytics-choice" data-fk-first-party-choice="no" aria-pressed="${choice==="no"}">${escapeHtml(ru?"Отклонить":"Decline")}</button></div>`:""}<p class="analytics-choice-status" role="status" aria-live="polite" data-fk-first-party-status="${choice}">${escapeHtml(firstPartyStatusCopy(ru,choice))}</p></div>`;
+    }
+    function syncFirstPartyChrome() {
+        const slot=document.querySelector("[data-fk-first-party-slot]");if(!slot)return;
+        if(!firstPartyChoiceVisible()){slot.replaceChildren();slot.hidden=true;return;}
+        slot.hidden=false;const ru=lang()==="ru",choice=firstPartyChoiceState(),available=firstPartyAnalyticsAvailable(),panel=slot.querySelector("[data-fk-first-party-panel]");
+        if(!panel||panel.dataset.fkFirstPartyAvailable!==String(available)||!available){slot.innerHTML=renderFirstPartyChoice(ru);return;}
+        for(const button of slot.querySelectorAll("[data-fk-first-party-choice]"))button.setAttribute("aria-pressed",String(button.dataset.fkFirstPartyChoice===choice));
+        const status=slot.querySelector("[data-fk-first-party-status]");if(status){status.dataset.fkFirstPartyStatus=choice;status.textContent=firstPartyStatusCopy(ru,choice);}
+    }
     function renderSiteFooter() {
         const ru = lang() === "ru";
         const year = new Date().getFullYear();
@@ -8574,12 +8700,13 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         ${state.route === "home" ? `<button class="home-v2-footer-toggle" type="button" data-action="home-panel-toggle" data-panel="footer" aria-expanded="${homeFooterOpen}" aria-controls="home-footer-content"><span>© Flash Kanji ${year}</span><strong>${escapeHtml(ru ? "О проекте и соцсети" : "About and social links")} ${homeFooterOpen ? "−" : "+"}</strong></button>` : ""}
         <section class="site-footer-section analytics-choice-panel" aria-label="${escapeAttr(ru?"Конфиденциальность и аналитика":"Privacy and analytics")}">
           <a href="/privacy/">${escapeHtml(ru ? "Конфиденциальность" : "Privacy policy")}</a>
-          <span>${escapeHtml(ru ? "Необязательная аналитика:" : "Optional analytics:")}</span>
+          <span>${escapeHtml(ru ? "Внешняя аналитика (необязательно):" : "External analytics (optional):")}</span>
           <div class="analytics-choice-actions">
             <button type="button" class="btn ghost" data-fk-analytics-choice="yes" aria-pressed="${consentState === "yes"}">${escapeHtml(ru ? "Разрешить" : "Allow")}</button>
             <button type="button" class="btn ghost" data-fk-analytics-choice="no" aria-pressed="${consentState === "no"}">${escapeHtml(ru ? "Отклонить" : "Decline")}</button>
           </div>
           <p class="analytics-choice-status" role="status" aria-live="polite" data-fk-analytics-status="${consentState}" ${Object.entries(consentCopy).map(([key,value])=>`data-copy-${key}="${escapeAttr(value)}"`).join(" ")}>${escapeHtml(consentCopy[consentState])}</p>
+          <div class="first-party-analytics-slot" data-fk-first-party-slot ${firstPartyChoiceVisible()?"":"hidden"}>${renderFirstPartyChoice(ru)}</div>
         </section>
         <div id="home-footer-content" class="site-footer-grid" ${state.route === "home" && !homeFooterOpen ? "hidden" : ""}>
           <section class="site-footer-brand" aria-label="${escapeAttr(ru ? "О проекте" : "About Flash Kanji")}">
@@ -23976,7 +24103,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         state.activeCardId = null;
         resetReadingCheck();
         trackReviewSessionComplete("card");
-        commitStudyResult("review card post-render effects", () => {
+        const accepted=commitStudyResult("review card post-render effects", () => {
             stopKanjiAudio();
             playTone(answerTone);
         }, { scrollPolicy: STUDY_SCROLL_POLICY.TOP, viewportSnapshot, commit: () => {
@@ -23985,6 +24112,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             checkDailyGoal({ silent: true });
             evaluateAchievements();
         } });
+        if(accepted)recordFirstPartyEvent("card_answer");
     }
     function isRewardModalVisible() {
         return Boolean(state.rewardModal && state.route !== "review");
@@ -24030,12 +24158,13 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         clearReviewExerciseState();
         resetReadingCheck();
         trackReviewSessionComplete("kana");
-        commitStudyResult("kana review post-render effects", () => {
+        const accepted=commitStudyResult("kana review post-render effects", () => {
             stopKanjiAudio();
             playTone(answerTone);
         }, { scrollPolicy: STUDY_SCROLL_POLICY.TOP, viewportSnapshot, commit: () => {
             syncEvaRelationshipFromProgress();
         } });
+        if(accepted)recordFirstPartyEvent("card_answer");
     }
     function srsButtonLabels() {
         return lang() === "ru"
@@ -27387,6 +27516,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         toast(t("export"));
     }
     function reachMetricGoal(goal, params = {}, options = {}) {
+        // Only actual learning actions; no route/card/lesson parameters cross this boundary.
+        if(["learning_start","lesson_complete","review_session_complete","writing_complete","final_test_complete","final_test_pass"].includes(goal))
+            recordFirstPartyEvent(goal,typeof options.dedupeKey==="string"?options.dedupeKey:undefined);
         return trackMetrikaGoal(goal, params, options);
     }
     function trackLearningStart(source = "learn", params = {}) {

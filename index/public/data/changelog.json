@@ -1,6 +1,26 @@
 {
-  "currentVersion": "2027.01.01.5",
+  "currentVersion": "2027.01.01.6",
   "entries": [
+    {
+      "version": "2027.01.01.6",
+      "date": "2027-01-01",
+      "title": {
+        "ru": "Необязательная внутренняя статистика",
+        "en": "Optional internal statistics"
+      },
+      "items": {
+        "ru": [
+          "Отдельное согласие на внутреннюю статистику выключено по умолчанию и не меняет ваш выбор внешней аналитики. Учиться можно без неё.",
+          "Закрытая панель администратора показывает только агрегированные счётчики за 7 и 30 дней: начала сессий вкладок, общие источники переходов и учебные действия.",
+          "Статистика не содержит идентификаторов аккаунтов, текстов или точных адресов переходов. Число уникальных посетителей, регистрации и индивидуальная возвращаемость не измеряются."
+        ],
+        "en": [
+          "Separate consent for internal statistics is off by default and does not change your external analytics choice. Learning works without it.",
+          "The private administrator dashboard displays aggregate counts for 7 and 30 days, including browser-tab session starts, broad source categories and learning actions.",
+          "Statistics contain no account identifiers, text or exact referral URLs. Unique visitors, registrations and individual retention are not measured."
+        ]
+      }
+    },
     {
       "version": "2027.01.01.5",
       "date": "2027-01-01",

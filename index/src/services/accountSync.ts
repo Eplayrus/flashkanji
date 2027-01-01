@@ -7,7 +7,7 @@ export type CloudProgress = { version: number; progress: SyncProgress | null };
 export type BindChoice = "local" | "merge" | "cloud";
 type Binding = { accountId: string; version: number; base: SyncProgress; lastSyncAt: string };
 type Backup = { createdAt: string; accountId: string; reason: string; local: SyncProgress; cloud: SyncProgress | null };
-export type AccountView = { configured: boolean; communityEnabled: boolean; status: AccountStatus; providers: AccountProvider[]; account: AccountIdentity | null; pending: CloudProgress | null; previousAccount: boolean; lastSyncAt: string | null; problem: string | null; hasBackup: boolean };
+export type AccountView = { configured: boolean; communityEnabled: boolean; analyticsEnabled?: boolean; status: AccountStatus; providers: AccountProvider[]; account: AccountIdentity | null; pending: CloudProgress | null; previousAccount: boolean; lastSyncAt: string | null; problem: string | null; hasBackup: boolean };
 export interface SyncStorage { get<T>(key: string): Promise<T | undefined>; put<T>(key: string, value: T): Promise<void>; }
 
 const MAX_SNAPSHOT_BYTES = 1_200_000;
@@ -149,7 +149,7 @@ export class BrowserAccountSync {
     this.fetcher = options.fetchImpl || fetch.bind(globalThis);
     const loopback = this.apiBase ? ["127.0.0.1","localhost","[::1]"].includes(new URL(this.apiBase).hostname) : false;
     this.allowedProviders = parseProviderAllowlist(options.providerAllowlist, Boolean(options.allowLoopbackTest&&loopback));
-    this.view = { configured: Boolean(this.apiBase), communityEnabled:false, status: this.apiBase ? "checking" : "guest", providers: [], account: null, pending: null, previousAccount: false, lastSyncAt: null, problem: null, hasBackup: false };
+    this.view = { configured: Boolean(this.apiBase), communityEnabled:false, analyticsEnabled:false, status: this.apiBase ? "checking" : "guest", providers: [], account: null, pending: null, previousAccount: false, lastSyncAt: null, problem: null, hasBackup: false };
   }
   getView(): AccountView { return { ...this.view, providers: this.view.providers.map(provider=>({...provider})) }; }
   private providerAllowed(provider:string):boolean {return (this.allowedProviders===null||this.allowedProviders.has(provider))&&this.view.providers.some(p=>p.id===provider);}
@@ -206,15 +206,15 @@ export class BrowserAccountSync {
     }
     this.busy = true; const epoch = this.epoch;
     const priorIdentity=this.view.account?.id||this.binding?.accountId;
-    this.update({ status: "checking", problem: null, providers:[], communityEnabled:false });
+    this.update({ status: "checking", problem: null, providers:[], communityEnabled:false, analyticsEnabled:false });
     try {
       this.assertProgressOwner();
       this.backup=null;
       this.update({hasBackup:false});
-      const config = await this.request("/api/v1/config") as { enabled?: boolean; providers?: unknown[]; communityEnabled?: unknown };
+      const config = await this.request("/api/v1/config") as { enabled?: boolean; providers?: unknown[]; communityEnabled?: unknown; analyticsEnabled?:unknown };
       if (epoch !== this.epoch) return;
       const providers = config?.enabled===true && Array.isArray(config.providers) ? config.providers.filter((p): p is AccountProvider => !!p && typeof p === "object" && typeof (p as AccountProvider).id === "string" && /^[a-z][a-z0-9-]{0,20}$/.test((p as AccountProvider).id) && typeof (p as AccountProvider).label === "string").filter(p=>this.allowedProviders===null||this.allowedProviders.has(p.id)).map(p => ({id:p.id,label:p.label.slice(0,50)})) : [];
-      this.update({providers,communityEnabled:config?.enabled===true&&config?.communityEnabled===true});
+      this.update({providers,communityEnabled:config?.enabled===true&&config?.communityEnabled===true,analyticsEnabled:config?.enabled===true&&config?.analyticsEnabled===true});
       const pendingId=pendingLogout();
       if (pendingId) {
         try { await this.request("/api/v1/logout",{method:"POST",body:"{}"},pendingId); setPendingLogout(null); }
