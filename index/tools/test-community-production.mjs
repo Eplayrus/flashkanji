@@ -32,7 +32,7 @@ const posts=[{id:'qa-eva',author:{id:'eva',alias:'Eva',official:true},text:'Ев
 const providers=[{id:'yandex',label:'Yandex'},{id:'google',label:'Google'},{id:'email',label:'Email'},{id:'github',label:'GitHub'}];
 let browser,context,page,label='',mode='ready',recCalls=0,unexpected=[];
 const rec=()=>page.locator('[data-home-recommendations]');const modal=()=>page.locator('.account-modal');
-async function open(name,width,enabled,language,routeName="home",initialMode="ready"){
+async function open(name,width,enabled,language,routeName="home",initialMode="ready",staleSession=false){
  label=name;mode=initialMode;recCalls=0;unexpected=[];const mobile=width<600;
  context=await browser.newContext({...devices[mobile?'Pixel 5':'Desktop Chrome'],baseURL:site,locale:language==='ru'?'ru-RU':'en-US',serviceWorkers:'block',viewport:{width,height:mobile?650:900},colorScheme:'dark'});
  await context.tracing.start({screenshots:true,snapshots:true,sources:false});
@@ -47,11 +47,12 @@ async function open(name,width,enabled,language,routeName="home",initialMode="re
   if(method==='GET'&&!u.search&&u.pathname===REC){recCalls++;const reqHeaders=await req.allHeaders();if(reqHeaders['x-fk-account-id']||reqHeaders.cookie)unexpected.push('Anonymous recommendations contained account identity or cookie');const status=mode==='limited'?429:mode==='outage'?503:mode==='unauthorized'?401:200;return route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(status===200?{posts}:{error:status===429?'rate_limited':'unavailable'})});}
   unexpected.push(`${method} ${u.pathname}`);return route.abort();
  });
- await context.addInitScript(({site,api,changelog,language})=>{if(location.origin!==site)return;
+ await context.addInitScript(({site,api,changelog,language,staleSession})=>{if(location.origin!==site)return;
   localStorage.setItem('flashKanjiOnboardingCompleted.v3','true');localStorage.setItem('flashKanji.hasVisited','true');localStorage.setItem('flashKanji.changelog.lastSeenVersion',changelog);
   if(!localStorage.getItem('fk.community.production.seeded')){localStorage.setItem('flashKanji.progress.v2',JSON.stringify({settings:{language,languageManuallySelected:true,theme:'dark',sound:false,uxSound:false},xp:137,cards:{}}));localStorage.setItem('fk.community.production.seeded','yes');}
+  if(staleSession&&!sessionStorage.getItem("qa-stale-initialized")){localStorage.setItem("flashKanji.communitySession.v1",JSON.stringify({generation:"qa-interrupted-login",pending:true}));sessionStorage.setItem("qa-stale-initialized","1");}
   window.__communityRecommendationCalls=[];const actual=window.fetch.bind(window);window.fetch=(input,init)=>{const u=input instanceof Request?input.url:String(input);if(u===api+'/api/v1/community/recommendations')window.__communityRecommendationCalls.push({credentials:init?.credentials,accountId:new Headers(init?.headers).get('X-FK-Account-ID')});return actual(input,init);};
- },{site,api:API,changelog,language});
+ },{site,api:API,changelog,language,staleSession});
  page=await context.newPage();page.setDefaultTimeout(30_000);const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await page.goto('/#'+routeName);await expect(page.locator(routeName==='community'?'[data-community-view=guest]':'.home-v2')).toBeVisible({timeout:45_000});await expect.poll(()=>report.requests.some(r=>r.label===label&&r.path==='/api/v1/me')).toBe(true);
  await expect.poll(()=>page.evaluate(s=>[...document.querySelectorAll('script[type=module][src]')].some(x=>new URL(x.src).pathname==='/'+s),script)).toBe(true);
@@ -98,6 +99,18 @@ try{
  }
  for(const [name,width,language,initialMode] of [['direct-guest-mobile',390,'en','ready'],['direct-guest-outage',1440,'ru','outage'],['direct-guest-unauthorized',390,'ru','unauthorized']]){
   const errors=await open(name,width,true,language,'community',initialMode),guest=page.locator('[data-community-view=guest]');await expect(guest).toBeVisible();await expect(rec()).toHaveAttribute('data-recommendation-status',initialMode==='ready'?'ready':initialMode==='outage'?'error':'unavailable');assert.equal(recCalls,1,'Direct Community route did not make exactly one lazy public GET');await expect(guest.locator('[data-action=account-open]')).toBeVisible();await expect(guest.locator('[data-community-action],[data-community-form],textarea,input')).toHaveCount(0);await expect(rec().locator('[data-recommendation-post]')).toHaveCount(initialMode==='ready'?3:0);await expect(rec().locator('[data-recommendation-action=open-community]')).toHaveCount(0);assert.deepEqual(await page.evaluate(()=>window.__communityRecommendationCalls),[{credentials:'omit',accountId:null}]);const before=report.requests.filter(r=>r.label===name&&r.path!==REC).length;await page.waitForTimeout(500);assert.equal(recCalls,1,'Guest route retried itself');assert.equal(report.requests.filter(r=>r.label===name&&r.path!==REC).length,before,'Guest recommendation failure triggered protected account call');assert.deepEqual(errors,[]);await page.screenshot({path:resolve(out,`${name}.png`)});report.checks.push({name,width,language,directGuest:true,onePublicGet:true,noProtectedCommunity:true,readOnly:true,initialMode});await close();
+ }
+ for(const [name,width,language] of [['stale-session-mobile',390,'ru'],['stale-session-desktop',1440,'en']]){
+  const errors=await open(name,width,true,language,'community','ready',true),guest=page.locator('[data-community-view=guest]');
+  await expect(rec()).toHaveAttribute('data-recommendation-status','ready');await expect(guest.locator('[data-community-identity-warning]')).toBeVisible();
+  await expect(rec().locator('[data-recommendation-post]')).toHaveCount(3);await expect(guest.locator('[data-community-action],[data-community-form],input,textarea')).toHaveCount(0);
+  assert.deepEqual(await page.evaluate(()=>window.__communityRecommendationCalls),[{credentials:'omit',accountId:null}]);
+  await page.screenshot({path:resolve(out,`${name}.png`)});
+  await guest.locator('[data-action=route][data-route=home]').click();await expect(page.locator('.home-v2')).toBeVisible();await expect(rec()).toHaveAttribute('data-recommendation-status','ready');
+  await rec().locator('[data-recommendation-action=open-community]').click();await expect(guest).toBeVisible();await expect(rec()).toHaveAttribute('data-recommendation-status','ready');assert.equal(recCalls,1);
+  await page.goto('/#profile');await expect(page.locator('[data-community-view=error]')).toBeVisible();await expect(page.locator('[data-community-form],[data-community-action]')).toHaveCount(0);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('flashKanji.progress.v2')).xp),137);assert.deepEqual(errors,[]);
+  report.checks.push({name,width,language,staleSession:true,publicPostsVisible:true,privateProfileBlocked:true,oneAnonymousGet:true,progressPreserved:true});await close();
  }
  const errors=await open('disabled',1440,false,'en');await expect(page.locator('.header-account-cta')).toHaveAttribute('data-account-sync-status','guest');await expect(rec()).toBeHidden();await expect(page.locator('[data-community-nav]:visible')).toHaveCount(0);assert.equal(recCalls,0);await page.locator('.header-account-cta[data-action=account-open]').click();await assertExpectedProviders();await modal().locator('[data-action=account-close]').first().click();await page.goto('/#community');await expect(page.locator('[data-community-view=unavailable]')).toBeVisible();assert.equal(recCalls,0);assert.deepEqual(errors,[]);report.checks.push({name:'disabled',noRecommendations:true,noCommunityNav:true,unavailableRoute:true,yandexOnly:!expectEmail,emailBeta:expectEmail});await close();
  assert.ok(report.requests.every(r=>['/api/v1/config','/api/v1/me',REC].includes(r.path)&&['GET','OPTIONS'].includes(r.method)));report.passed=true;console.log(JSON.stringify({passed:true,buildId:meta.buildId,asset:script,checks:report.checks},null,2));

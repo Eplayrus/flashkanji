@@ -50,9 +50,21 @@ describe("community feature discovery",()=>{
     });
     const controller=new BrowserAccountSync({baseUrl:"http://127.0.0.1:4231",allowLoopbackTest:true,storage:new MemoryMeta(),fetchImpl:fetcher as typeof fetch,getProgress:localSeed,applyProgress:()=>true,canApplyProgress:()=>true});
     expect(controller.getView().communityEnabled).toBe(false);await controller.initialize();
-    expect(controller.getView().communityEnabled).toBe(flag===true);
+    expect(controller.getView().communityEnabled).toBe(flag===true);expect(controller.getView().publicCommunityEnabled).toBe(flag===true);
     expect(controller.getView().account).toBeNull();
     expect(fetcher.mock.calls.map(([url])=>new URL(String(url)).pathname)).toEqual(["/api/v1/config","/api/v1/me"]);
+  });
+  it("discovers public availability without an account or progress read when the local owner is stale",async()=>{
+    const fetcher=vi.fn(async(url:RequestInfo|URL,init?:RequestInit)=>{
+      const path=new URL(String(url)).pathname;
+      expect(path).toBe("/api/v1/config");expect(init?.credentials).toBe("omit");
+      return json({enabled:true,providers:[],communityEnabled:true});
+    });
+    const read=vi.fn(localSeed),apply=vi.fn(()=>true);
+    const controller=new BrowserAccountSync({baseUrl:"http://127.0.0.1:4231",allowLoopbackTest:true,storage:new MemoryMeta(),fetchImpl:fetcher as typeof fetch,getProgress:read,applyProgress:apply,canApplyProgress:()=>true,canUseProgress:()=>false});
+    await controller.initialize();
+    expect(controller.getView()).toMatchObject({status:"error",problem:"local-owner-changed",communityEnabled:false,publicCommunityEnabled:true});
+    expect(fetcher).toHaveBeenCalledTimes(1);expect(read).not.toHaveBeenCalled();expect(apply).not.toHaveBeenCalled();
   });
   it("fails closed when config discovery is unavailable or disabled on a subsequent initialization",async()=>{
     let mode="enabled";
@@ -65,7 +77,7 @@ describe("community feature discovery",()=>{
     const controller=new BrowserAccountSync({baseUrl:"http://127.0.0.1:4231",allowLoopbackTest:true,storage:new MemoryMeta(),fetchImpl:fetcher as typeof fetch,getProgress:localSeed,applyProgress:()=>true,canApplyProgress:()=>true});
     await controller.initialize();expect(controller.getView().communityEnabled).toBe(true);
     mode="unavailable";await controller.initialize();expect(controller.getView().communityEnabled).toBe(false);
-    mode="disabled";await controller.initialize();expect(controller.getView().communityEnabled).toBe(false);
+    mode="disabled";await controller.initialize();expect(controller.getView().communityEnabled).toBe(false);expect(controller.getView().publicCommunityEnabled).toBe(false);
   });
 });
 

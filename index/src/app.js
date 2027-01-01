@@ -7348,20 +7348,27 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function isSocialProfileRoute(route=state.route) { return route === "community" || route === "profile"; }
     function communityFeatureAvailable() { return accountView?.communityEnabled === true; }
+    function publicCommunityAvailable() { return accountView?.publicCommunityEnabled === true; }
+    function communityIdentityNeedsCheck() {
+        return Boolean(communityBlockedKey || !communitySession?.current() || accountView?.problem === "local-owner-changed" || accountView?.problem === "account-changed" || accountView?.problem === "session-ended" || accountView?.problem === "logout-server-pending" || !localProgressOwnership?.canUse());
+    }
     function syncCommunityNav() {
-        document.querySelectorAll("[data-community-nav]").forEach(button => { button.hidden = !communityFeatureAvailable(); });
-        document.querySelectorAll("[data-dictionary-fallback]").forEach(button=>{button.hidden=communityFeatureAvailable();});
+        document.querySelectorAll("[data-community-nav]").forEach(button => { button.hidden = !publicCommunityAvailable(); });
+        document.querySelectorAll("[data-dictionary-fallback]").forEach(button=>{button.hidden=publicCommunityAvailable();});
         syncHomeRecommendations();
     }
     function homeRecommendationContext() {
-        if(!import.meta.env.VITE_ACCOUNT_API_URL||!communityFeatureAvailable()||!communitySession?.current())return null;
+        if(!import.meta.env.VITE_ACCOUNT_API_URL||!publicCommunityAvailable())return null;
         const baseUrl=accountSyncController?.apiBase,account=accountView?.account;
-        const surface=state.route==="home"?"home":state.route==="community"&&!account&&accountView?.status==="guest"?"community":null;
+        const surface=state.route==="home"?"home":state.route==="community"&&!communityContext()?"community":null;
         if(!baseUrl||!surface)return null;
-        if(account){if(["checking","needs-bind"].includes(accountView?.status)||!localProgressOwnership?.canUse(account.id))return null;}
-        else if(accountView?.status!=="guest")return null;
-        const key=`${baseUrl}|${account?`account:${account.id}`:"guest"}`;
-        return key===homeRecommendationBlockedKey?null:{baseUrl,accountId:account?.id||null,key,surface};
+        // Only a confirmed, usable current identity may request personalized filtering.
+        // Public recommendations are strictly anonymous during any identity transition.
+        const usable=account&&communityFeatureAvailable()&&communitySession?.current()&&
+            ["synced","syncing","deferred"].includes(accountView?.status)&&localProgressOwnership?.canUse(account.id)&&
+            !communityIdentityNeedsCheck()&&homeRecommendationBlockedKey!==`${baseUrl}|account:${account.id}`;
+        const key=`${baseUrl}|${usable?`account:${account.id}`:"guest"}`;
+        return {baseUrl,accountId:usable?account.id:null,key,surface};
     }
     function stopHomeRecommendationObservation() {
         homeRecommendationObserver?.disconnect();homeRecommendationObserver=null;
@@ -7404,7 +7411,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if(!context){
             // Authenticated Community is not a public recommendations surface; reset its
             // prior Home reveal so returning to Home retains the ordinary scroll-idle behavior.
-            const reset=state.route==="community"||!communityFeatureAvailable()||!communitySession?.current();
+            const reset=state.route==="community"||!publicCommunityAvailable();
             if(homeRecommendationKey||homeRecommendationLoadKey||homeRecommendationObservedHost||(reset&&homeRecommendationOpenedKeys.size))disposeHomeRecommendations(reset);
             else if(host)host.hidden=true;
             return;
@@ -7437,9 +7444,9 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function communityContext() {
         const account = accountView?.account, baseUrl = accountSyncController?.apiBase;
         if (!isSocialProfileRoute() || !communityFeatureAvailable() || !account || !baseUrl || !communitySession?.current() ||
-            !localProgressOwnership?.canUse(account.id) || ["checking", "needs-bind"].includes(accountView?.status)) return null;
+            !localProgressOwnership?.canUse(account.id) || !["synced", "syncing", "deferred"].includes(accountView?.status)) return null;
         const key = `${baseUrl}|${account.id}|${state.route}`;
-        if (key === communityBlockedKey) return null;
+        if (communityBlockedKey.startsWith(`${baseUrl}|${account.id}|`)) return null;
         return { accountId: account.id, baseUrl, key, mode:state.route === "profile" ? "profile" : "community" };
     }
     function disposeCommunity() {
@@ -7485,8 +7492,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         return `<section class="page community-page" data-community-view="${escapeAttr(status)}"><div class="section-head"><div><h1>${escapeHtml(state.route==="profile"?(ru?"Профиль":"Profile"):(ru?"Сообщество":"Community"))}</h1><p>${escapeHtml(ru ? "Общайся об изучении японского." : "Connect over learning Japanese.")}</p></div></div><article class="study-card"><h2>${escapeHtml(title)}</h2><p role="status">${escapeHtml(copy)}</p><div class="actions">${signIn ? `<button class="btn primary" data-action="account-open">${escapeHtml(ru ? "Войти / Настроить аккаунт" : "Sign in / Set up account")}</button>` : ""}${retry ? `<button class="btn ghost" data-action="community-retry">${escapeHtml(ru ? "Повторить" : "Retry")}</button>` : ""}<button class="btn ghost" data-action="route" data-route="home">${escapeHtml(ru ? "К обучению" : "Back to learning")}</button></div></article></section>`;
     }
     function renderGuestCommunityPage() {
-        const ru=lang()==="ru";
-        return `<section class="page community-page community-guest-page" data-community-view="guest"><div class="section-head"><div><h1>${escapeHtml(ru?"Сообщество":"Community")}</h1><p>${escapeHtml(ru?"До 3 одобренных открытых рекомендаций доступны без аккаунта.":"Up to 3 approved public recommendations are available without an account.")}</p></div></div><section class="home-recommendations community-guest-recommendations ym-hide-content ym-disable-keys" data-home-recommendations data-community-guest-recommendations hidden></section><article class="study-card community-guest-intro"><h2>${escapeHtml(ru?"Войдите, чтобы участвовать":"Sign in to participate")}</h2><p>${escapeHtml(ru?"Для публикаций, лайков, комментариев и ответов нужен аккаунт. Учебный прогресс остаётся личным.":"An account is required to post, like, comment or reply. Your learning progress stays private.")}</p><div class="actions"><button class="btn primary" type="button" data-action="account-open">${escapeHtml(ru?"Войти / Создать аккаунт":"Sign in / Create account")}</button><button class="btn ghost" type="button" data-action="route" data-route="home">${escapeHtml(ru?"К обучению":"Back to learning")}</button></div></article></section>`;
+        const ru=lang()==="ru",needsCheck=communityIdentityNeedsCheck();
+        return `<section class="page community-page community-guest-page" data-community-view="guest"><div class="section-head"><div><h1>${escapeHtml(ru?"Сообщество":"Community")}</h1><p>${escapeHtml(ru?"До 3 одобренных открытых рекомендаций доступны без аккаунта.":"Up to 3 approved public recommendations are available without an account.")}</p></div></div><section class="home-recommendations community-guest-recommendations ym-hide-content ym-disable-keys" data-home-recommendations data-community-guest-recommendations hidden></section><article class="study-card community-guest-intro">${needsCheck?`<p role="status" data-community-identity-warning>${escapeHtml(ru?"Сессия аккаунта изменилась. Публичные записи доступны, но для личных действий проверь вход. Учебные данные не публикуются.":"Your account session changed. Public posts are available, but check your sign-in before private actions. Learning data is not published.")}</p><button class="btn ghost" type="button" data-action="community-retry">${escapeHtml(ru?"Повторить проверку":"Retry account check")}</button>`:""}<h2>${escapeHtml(ru?"Войдите, чтобы участвовать":"Sign in to participate")}</h2><p>${escapeHtml(ru?"Для публикаций, лайков, комментариев и ответов нужен аккаунт. Учебный прогресс остаётся личным.":"An account is required to post, like, comment or reply. Your learning progress stays private.")}</p><div class="actions"><button class="btn primary" type="button" data-action="account-open">${escapeHtml(ru?"Войти / Создать аккаунт":"Sign in / Create account")}</button><button class="btn ghost" type="button" data-action="route" data-route="home">${escapeHtml(ru?"К обучению":"Back to learning")}</button></div></article></section>`;
     }
     function renderCommunityPage() {
         const ru = lang() === "ru";
@@ -7498,7 +7505,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 return renderGuestCommunityPage();
             }
             if (communityController || communityLoadKey) disposeCommunity();
-            if (communityBlockedKey || !communitySession?.current() || accountView?.problem === "local-owner-changed" || !localProgressOwnership?.canUse())
+            if (communityIdentityNeedsCheck())
                 return renderCommunityFallback("error", ru ? "Проверь аккаунт" : "Check your account", ru ? "Аккаунт изменился. Обнови страницу или проверь вход. Учебные данные не публикуются." : "The account changed. Reload or check your sign-in. Learning data is not published.", Boolean(import.meta.env.VITE_ACCOUNT_API_URL), true);
             if (!communityFeatureAvailable()) {
                 if (import.meta.env.VITE_ACCOUNT_API_URL && (!accountView || accountView.status === "checking"))
@@ -8516,7 +8523,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 { route: "stats", focus: "shop-panel", icon: "◈", title: ru ? "Магазин" : "Shop", text: ru ? "Moon Fragments и предметы." : "Moon Fragments and items." }
             ],
             more: [
-                ...(communityFeatureAvailable() ? [{ route: "community", focus: "", icon: "◎", title: ru ? "Сообщество" : "Community", text: ru ? "Лента и подписки." : "Feed and following." }] : []),
+                ...(publicCommunityAvailable() ? [{ route: "community", focus: "", icon: "◎", title: ru ? "Сообщество" : "Community", text: ru ? "Лента и подписки." : "Feed and following." }] : []),
                 { route: "writing", focus: "writing-canvas", icon: "筆", title: ru ? "Письмо" : "Writing", text: ru ? "Практика написания." : "Writing practice." },
                 { route: "stats", focus: "stats-top", icon: "▥", title: ru ? "Профиль" : "Profile", text: ru ? "Статистика, награды и прогресс." : "Stats, achievements, and progress." },
                 { route: "eva-room", focus: "eva-room", icon: "☾", title: ru ? "Комната Евы" : "Eva room", text: ru ? "Диалоги и уютные фоны." : "Dialogue scenes and cozy rooms." },
@@ -9045,7 +9052,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             const active = route === state.route
                 || (route === "textbooks" && ["learn","jlpt-lesson","writing"].includes(state.route))
                 || (route === "dictionary" && state.route === "kanji")
-                || (route === "textbooks" && communityFeatureAvailable() && ["dictionary","kanji"].includes(state.route))
+                || (route === "textbooks" && publicCommunityAvailable() && ["dictionary","kanji"].includes(state.route))
                 || (route === "profile" && ["stats","achievements","eva-room","download","about"].includes(state.route));
             button.classList.toggle("is-active", active);
             button.classList.toggle("has-menu", Boolean(button.closest(".bottom-nav")) && hasNavMenu(route));
