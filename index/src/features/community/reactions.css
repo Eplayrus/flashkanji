@@ -1,0 +1,14 @@
+/* Real reaction controls; scoped, no upload styling. */
+.community-page .community-like:focus-visible,.community-post-overflow>summary:focus-visible{outline:2px solid #d5ae65;outline-offset:3px;box-shadow:none;}
+.community-page .community-like{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;min-height:44px;padding:6px 10px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--muted);box-shadow:none;font-size:.86rem;flex:0 0 auto;white-space:nowrap;}
+.community-page .community-like:hover{border-color:var(--line);color:var(--text);background:var(--control-surface-hover);}
+.community-like svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;flex:0 0 20px;}
+.community-page .community-like:is([aria-pressed="true"],.active,.is-liked){color:#e5bd72;}.community-like:is([aria-pressed="true"],.active,.is-liked) svg{fill:currentColor;stroke:currentColor;}
+.community-like-count{font-variant-numeric:tabular-nums;line-height:1;}
+.community-post-overflow{position:relative;min-width:44px;max-width:100%;margin-inline-start:auto;}
+.community-post-overflow>summary{display:grid;place-items:center;min-width:44px;min-height:44px;padding:5px 10px;border:1px solid transparent;border-radius:8px;cursor:pointer;color:var(--muted);font-size:1.2rem;list-style:none;box-sizing:border-box;}
+.community-post-overflow>summary::-webkit-details-marker{display:none;}.community-post-overflow>summary:hover{color:var(--text);border-color:var(--line);}
+.community-post-overflow[open]{border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:2px;}.community-post-overflow[open]>summary{margin-bottom:3px;}.community-post-overflow[open]>.btn{display:flex;width:100%;min-height:44px;white-space:normal;overflow-wrap:anywhere;}
+
+/* Explicit create-post CTA, keeping the compact composer. */
+.community-page .community-compose-trigger>span:first-child{color:#e5bd72;font-weight:750;}
