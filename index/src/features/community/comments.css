@@ -1,0 +1,26 @@
+.community-comments{display:grid;gap:12px;min-width:0;border-top:1px solid var(--line);padding-top:12px;margin-top:3px}
+.community-comments-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.community-comments-head h3{margin:0;font-size:1rem;font-weight:750;min-width:0;overflow-wrap:anywhere}
+.community-comment-toggle{white-space:normal;min-height:44px}
+.community-comment-list{display:grid;gap:8px;min-width:0}
+.community-comment{min-width:0;display:grid;gap:7px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--surface);align-content:start}
+.community-comment-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
+.community-comment-author{display:flex;align-items:center;gap:8px;min-width:0}
+.community-comment-author .community-avatar{flex:0 0 auto;width:32px;height:32px;font-size:.73rem}
+.community-comment-author>span:last-child{min-width:0;overflow-wrap:anywhere}
+.community-comment-head time,.community-comments-order,.community-comment-compose-actions small{color:var(--muted);font-size:.76rem;line-height:1.35}
+.community-comment-text{white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;font-size:.94rem;line-height:1.5;margin:0}
+.community-comment-actions,.community-comment-compose-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:flex-end}
+.community-comment-compose-actions{justify-content:space-between}
+.community-comment-action.btn{font-size:.82rem;padding-inline:12px;min-height:42px}
+.community-comments-order{margin:0}
+.community-comment-status,.community-comment-confirm{display:block;color:var(--text);background:var(--surface);border:1px solid var(--line);padding:9px 11px;border-radius:8px;font-size:.84rem;line-height:1.4;margin:0;overflow-wrap:anywhere}
+.community-comment-confirm{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.community-comment-confirm p{flex-basis:100%}
+.community-comment-report{border-top:1px solid var(--line);padding-top:8px}
+.community-comment-compose{border-top:1px solid var(--line);padding-top:12px}
+.community-form.community-comment-compose textarea{min-height:68px;max-height:180px;font-size:16px}
+.community-comment-compose-actions button{min-height:44px;min-width:100px}
+.community-comment-more{display:flex;justify-content:center}
+.community-comment-more .btn{width:100%;max-width:260px}
+@media(max-width:420px){.community-comments{gap:9px}.community-comment{padding:9px}.community-comment-head time{font-size:.7rem}.community-comments-head .btn{min-width:72px}.community-comment-actions .btn{flex:0 1 auto}}

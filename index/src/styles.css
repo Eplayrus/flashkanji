@@ -10597,3 +10597,13 @@ body:has(.home-v2[data-home-expanded="false"]) .scroll-position-toggle {display:
 .profile-tools-disclosure summary{cursor:pointer;color:#ecd08c;font-weight:650;padding:7px 0}
 .profile-tools-disclosure[open] .profile-tools-grid{margin-top:10px}
 @media(max-width:767px){.bottom-nav .nav-glyph svg{width:22px;height:22px}.bottom-nav .nav-btn small{max-width:100%;text-overflow:clip;white-space:nowrap;overflow:visible}.bottom-nav .nav-btn{padding-inline:1px}}
+
+/* Consent is an actual reversible preference, not an indistinguishable pair of links. */
+.site-footer-section.analytics-choice-panel{padding:.65rem;display:flex;gap:.45rem .65rem;align-items:center;flex-wrap:wrap;min-width:0;pointer-events:auto}
+.analytics-choice-panel .analytics-choice-actions{display:flex;gap:6px;flex-wrap:wrap;min-width:0}
+.analytics-choice-panel [data-fk-analytics-choice]{min-height:44px;min-width:44px;cursor:pointer;touch-action:manipulation}
+.analytics-choice-panel [data-fk-analytics-choice][aria-pressed=true]{border:2px solid #d5ad61;background:#eac27a;color:#19191f;font-weight:700;box-shadow:none}
+.analytics-choice-panel [data-fk-analytics-choice][aria-pressed=true]::before{content:"✓";margin-inline-end:4px}
+.analytics-choice-panel [data-fk-analytics-choice]:focus-visible{outline:2px solid #eac27a;outline-offset:2px}
+.analytics-choice-panel .analytics-choice-status{flex-basis:100%;margin:0;color:var(--muted);font-size:.82rem;line-height:1.4;overflow-wrap:anywhere;min-height:1.18em}
+.analytics-choice-panel .analytics-choice-status[data-fk-analytics-status=error]{color:var(--text);font-weight:600}

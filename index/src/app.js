@@ -8542,14 +8542,25 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             : "A calm moonlit room for kanji, lessons, and steady reviews.";
         const navHeading = ru ? "Навигация" : "Navigation";
         const socialsHeading = ru ? "Соцсети" : "Social";
+        const consent = (() => { try { const current = window.__FK_ANALYTICS_CONSENT__?.(); return current || {choice:localStorage.getItem("fk_analytics_consent_v1"),failed:false}; } catch { return {choice:null,failed:true}; } })();
+        const consentState = consent.failed ? "error" : (["yes","no"].includes(consent.choice) ? consent.choice : "unset");
+        const consentCopy = {
+            yes:ru?"Аналитика разрешена. Выбор можно изменить.":"Analytics allowed. You can change your choice.",
+            no:ru?"Аналитика отключена.":"Analytics declined.",
+            unset:ru?"Аналитика отключена, пока вы не разрешите её.":"Analytics is off until you allow it.",
+            error:ru?"Не удалось сохранить выбор. Проверьте настройки хранения данных браузера.":"Could not save your choice. Check browser storage settings."
+        };
         return `
       <footer class="seo-footer site-footer ${state.route === "home" ? "home-v2-footer" : ""}" aria-label="${escapeAttr(ru ? "Подвал сайта" : "Site footer")}">
         ${state.route === "home" ? `<button class="home-v2-footer-toggle" type="button" data-action="home-panel-toggle" data-panel="footer" aria-expanded="${homeFooterOpen}" aria-controls="home-footer-content"><span>© Flash Kanji ${year}</span><strong>${escapeHtml(ru ? "О проекте и соцсети" : "About and social links")} ${homeFooterOpen ? "−" : "+"}</strong></button>` : ""}
-        <section class="site-footer-section" aria-label="Privacy and analytics" style="padding:0.65rem;display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap">
+        <section class="site-footer-section analytics-choice-panel" aria-label="${escapeAttr(ru?"Конфиденциальность и аналитика":"Privacy and analytics")}">
           <a href="/privacy/">${escapeHtml(ru ? "Конфиденциальность" : "Privacy policy")}</a>
           <span>${escapeHtml(ru ? "Необязательная аналитика:" : "Optional analytics:")}</span>
-          <button type="button" class="btn ghost" data-fk-analytics-choice="yes" aria-pressed="${(()=>{try{return localStorage.getItem("fk_analytics_consent_v1")==="yes"}catch{return false}})()}">${escapeHtml(ru ? "Разрешить" : "Allow")}</button>
-          <button type="button" class="btn ghost" data-fk-analytics-choice="no" aria-pressed="${(()=>{try{return localStorage.getItem("fk_analytics_consent_v1")==="no"}catch{return false}})()}">${escapeHtml(ru ? "Отклонить" : "Decline")}</button>
+          <div class="analytics-choice-actions">
+            <button type="button" class="btn ghost" data-fk-analytics-choice="yes" aria-pressed="${consentState === "yes"}">${escapeHtml(ru ? "Разрешить" : "Allow")}</button>
+            <button type="button" class="btn ghost" data-fk-analytics-choice="no" aria-pressed="${consentState === "no"}">${escapeHtml(ru ? "Отклонить" : "Decline")}</button>
+          </div>
+          <p class="analytics-choice-status" role="status" aria-live="polite" data-fk-analytics-status="${consentState}" ${Object.entries(consentCopy).map(([key,value])=>`data-copy-${key}="${escapeAttr(value)}"`).join(" ")}>${escapeHtml(consentCopy[consentState])}</p>
         </section>
         <div id="home-footer-content" class="site-footer-grid" ${state.route === "home" && !homeFooterOpen ? "hidden" : ""}>
           <section class="site-footer-brand" aria-label="${escapeAttr(ru ? "О проекте" : "About Flash Kanji")}">

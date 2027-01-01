@@ -75,11 +75,13 @@
   <script type="text/javascript">
     (function (m, e, t, r, i) {
       var host = String(m.location.hostname || "").toLowerCase();
-      if (host === "localhost" || host === "127.0.0.1" || host === "::1" || m.location.protocol === "file:") return;
+      var trackingAllowed = !(host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]" || m.location.protocol === "file:");
       var loaded = false;
       var scheduled = false;
       var consentKey = "fk_analytics_consent_v1";
-      function choice() { try { return m.localStorage.getItem(consentKey); } catch (error) { return null; } }
+      var storageFailed = false;
+      function choice() { if (storageFailed) return null; try { var value = m.localStorage.getItem(consentKey); return value === "yes" || value === "no" ? value : null; } catch (error) { return null; } }
+      m.__FK_ANALYTICS_CONSENT__ = function () { return { choice: choice(), failed: storageFailed }; };
       function enableQueue() {
         if (typeof m[i] !== "function") {
           m[i] = function () { (m[i].a = m[i].a || []).push(arguments); };
@@ -87,23 +89,41 @@
         }
       }
       function applyChoice() {
+        var selected = choice();
         e.querySelectorAll("[data-fk-analytics-choice]").forEach(function(b) {
-          b.setAttribute("aria-pressed", String(b.getAttribute("data-fk-analytics-choice") === choice()));
+          b.setAttribute("aria-pressed", String(b.getAttribute("data-fk-analytics-choice") === selected));
         });
-        if (choice() === "yes") { enableQueue(); scheduleMetrika(0); }
-        else if (loaded) m.location.reload();
-        else { scheduled = false; if (m[i] && m[i].a) m[i].a.length = 0; delete m[i]; }
+        e.querySelectorAll("[data-fk-analytics-status]").forEach(function(status) {
+          var state = storageFailed ? "error" : selected || "unset";
+          status.setAttribute("data-fk-analytics-status", state);
+          status.textContent = status.getAttribute("data-copy-" + state) || "";
+        });
+        if (!trackingAllowed) return;
+        if (selected === "yes") { if (loaded && typeof m[i] !== "function") { m.location.reload(); return; } enableQueue(); scheduleMetrika(0); }
+        else if (loaded && !storageFailed) m.location.reload();
+        else {
+          scheduled = false;
+          if (m[i] && m[i].a) m[i].a.length = 0;
+          else if (loaded && typeof m[i] === "function") { try { m[i](109492033, "destruct"); } catch (error) {} }
+          delete m[i];
+        }
       }
       e.addEventListener("click", function(event) {
         var b = event.target.closest && event.target.closest("[data-fk-analytics-choice]");
         if (!b) return;
         var value = b.getAttribute("data-fk-analytics-choice");
         if (value !== "yes" && value !== "no") return;
-        try { m.localStorage.setItem(consentKey, value); } catch (error) { return; }
+        // Re-selecting a saved preference does not reload or initialize again.
+        if (value === choice() && !storageFailed) return;
+        try {
+          m.localStorage.setItem(consentKey, value);
+          if (m.localStorage.getItem(consentKey) !== value) throw new Error("consent not stored");
+          storageFailed = false;
+        } catch (error) { storageFailed = true; }
         applyChoice();
-      });
-      m.addEventListener("storage", function(event) { if (event.key === consentKey) applyChoice(); });
-      if (choice() === "yes") enableQueue();
+      }, true);
+      m.addEventListener("storage", function(event) { if (event.key === consentKey || event.key === null) { storageFailed = false; applyChoice(); } });
+      if (trackingAllowed && choice() === "yes") enableQueue();
       function metrikaSegment(value) {
         var raw = String(value || "").trim();
         if (!raw || raw.length > 96 || /[/?#\\]/.test(raw)) return "";
@@ -144,7 +164,7 @@
         return "/app/not-found";
       }
       function loadMetrika() {
-        if (loaded || choice() !== "yes") return;
+        if (!trackingAllowed || loaded || choice() !== "yes") return;
         enableQueue();
         loaded = true;
         for (var j = 0; j < e.scripts.length; j++) {
@@ -158,7 +178,7 @@
         m[i](109492033, "init", { ssr: true, webvisor: false, clickmap: false, referrer: "", url: m.__FLASH_KANJI_METRIKA_INITIAL_PATH || metrikaFallbackPath(), accurateTrackBounce: true, trackLinks: false });
       }
       function scheduleMetrika(delay) {
-        if (scheduled || choice() !== "yes") return;
+        if (!trackingAllowed || scheduled || choice() !== "yes") return;
         scheduled = true;
         var run = function () {
           m.setTimeout(function () {
