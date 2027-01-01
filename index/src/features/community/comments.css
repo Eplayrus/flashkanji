@@ -24,3 +24,13 @@
 .community-comment-more{display:flex;justify-content:center}
 .community-comment-more .btn{width:100%;max-width:260px}
 @media(max-width:420px){.community-comments{gap:9px}.community-comment{padding:9px}.community-comment-head time{font-size:.7rem}.community-comments-head .btn{min-width:72px}.community-comment-actions .btn{flex:0 1 auto}}
+/* One-level discussion threads; compact indentation is bounded on mobile. */
+.community-comment-thread{display:grid;gap:6px;min-width:0}
+.community-reply-toggle{display:flex;justify-content:flex-start;padding-inline-start:10px}
+.community-reply-toggle .btn{min-height:44px;font-size:.81rem}
+.community-replies{display:grid;gap:7px;min-width:0;margin-inline-start:clamp(10px,3vw,26px);padding-inline-start:clamp(8px,2vw,15px);border-inline-start:2px solid #806236}
+.community-comment-reply{background:color-mix(in srgb,var(--surface,#181710) 94%,#d0a550);min-width:0}
+.community-replying-to{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;min-width:0;border:1px solid #aa8446;border-radius:8px;padding:6px 9px;color:var(--text);font-size:.84rem;overflow-wrap:anywhere}
+.community-replying-to span{min-width:0}
+.community-replying-to .btn{min-height:42px}
+@media(max-width:420px){.community-replies{margin-inline-start:8px;padding-inline-start:7px}.community-comment-reply{padding:8px}.community-comment-actions .btn{min-height:44px}}

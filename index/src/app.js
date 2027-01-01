@@ -7340,13 +7340,14 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         syncHomeRecommendations();
     }
     function homeRecommendationContext() {
-        if(!import.meta.env.VITE_ACCOUNT_API_URL||state.route!=="home"||!communityFeatureAvailable()||!communitySession?.current())return null;
+        if(!import.meta.env.VITE_ACCOUNT_API_URL||!communityFeatureAvailable()||!communitySession?.current())return null;
         const baseUrl=accountSyncController?.apiBase,account=accountView?.account;
-        if(!baseUrl)return null;
+        const surface=state.route==="home"?"home":state.route==="community"&&!account&&accountView?.status==="guest"?"community":null;
+        if(!baseUrl||!surface)return null;
         if(account){if(["checking","needs-bind"].includes(accountView?.status)||!localProgressOwnership?.canUse(account.id))return null;}
         else if(accountView?.status!=="guest")return null;
         const key=`${baseUrl}|${account?`account:${account.id}`:"guest"}`;
-        return key===homeRecommendationBlockedKey?null:{baseUrl,accountId:account?.id||null,key};
+        return key===homeRecommendationBlockedKey?null:{baseUrl,accountId:account?.id||null,key,surface};
     }
     function stopHomeRecommendationObservation() {
         homeRecommendationObserver?.disconnect();homeRecommendationObserver=null;
@@ -7384,14 +7385,24 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     function syncHomeRecommendations() {
         if(!import.meta.env.VITE_ACCOUNT_API_URL)return;
-        if(state.route!=="home"){if(homeRecommendationKey||homeRecommendationLoadKey||homeRecommendationObservedHost||homeRecommendationOpenedKeys.size||homeRecommendationBlockedKey)disposeHomeRecommendations(true);return;}
+        if(state.route!=="home"&&state.route!=="community"){if(homeRecommendationKey||homeRecommendationLoadKey||homeRecommendationObservedHost||homeRecommendationOpenedKeys.size||homeRecommendationBlockedKey)disposeHomeRecommendations(true);return;}
         const context=homeRecommendationContext();const host=app.querySelector("[data-home-recommendations]");
-        if(!context){if(homeRecommendationKey||homeRecommendationLoadKey||homeRecommendationObservedHost)disposeHomeRecommendations();else if(host)host.hidden=true;return;}
-        if(homeRecommendationKey&&homeRecommendationKey!==context.key)disposeHomeRecommendations();
+        if(!context){
+            // Authenticated Community is not a public recommendations surface; reset its
+            // prior Home reveal so returning to Home retains the ordinary scroll-idle behavior.
+            const reset=state.route==="community"||!communityFeatureAvailable()||!communitySession?.current();
+            if(homeRecommendationKey||homeRecommendationLoadKey||homeRecommendationObservedHost||(reset&&homeRecommendationOpenedKeys.size))disposeHomeRecommendations(reset);
+            else if(host)host.hidden=true;
+            return;
+        }
+        if(homeRecommendationKey&&homeRecommendationKey!==context.key)disposeHomeRecommendations(true);
         if(!host)return;homeRecommendationKey=context.key;
-        if(homeRecommendationController){homeRecommendationController.attach(host,lang()==="ru"?"ru":"en");return;}
+        if(context.surface==="community")stopHomeRecommendationObservation();
+        if(homeRecommendationController){homeRecommendationController.attach(host,lang()==="ru"?"ru":"en",context.surface);return;}
         if(homeRecommendationLoadKey===context.key){host.hidden=false;host.dataset.recommendationStatus="loading";host.setAttribute("aria-busy","true");if(!host.firstChild)host.textContent=lang()==="ru"?"Загрузка рекомендаций…":"Loading recommendations…";return;}
-        if(!host.firstChild||host.dataset.recommendationLang!==lang()){renderHomeRecommendationPlaceholder(host);host.dataset.recommendationLang=lang();}
+        const attempted=homeRecommendationOpenedKeys.has(context.key);
+        if(!host.firstChild||host.dataset.recommendationLang!==lang()){renderHomeRecommendationPlaceholder(host,attempted);host.dataset.recommendationLang=lang();}
+        if(context.surface==="community"){if(!attempted)openHomeRecommendations(false);return;}
         observeHomeRecommendations(host,context);
     }
     function openHomeRecommendations(focusRequested=true) {
@@ -7405,7 +7416,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         void homeRecommendationModule.then(({HomeRecommendations})=>{
             if(!current())return;homeRecommendationLoadKey="";homeRecommendationController=new HomeRecommendations({baseUrl:context.baseUrl,accountId:context.accountId,isCurrent:current,onIdentityFailure:()=>{if(!current())return;homeRecommendationBlockedKey=context.key;disposeHomeRecommendations();void accountSyncController?.initialize();}});
             const mounted=app.querySelector("[data-home-recommendations]");if(!mounted){disposeHomeRecommendations();return;}
-            homeRecommendationController.attach(mounted,lang()==="ru"?"ru":"en");void homeRecommendationController.start();
+            homeRecommendationController.attach(mounted,lang()==="ru"?"ru":"en",homeRecommendationContext()?.surface||"home");void homeRecommendationController.start();
             if(focusRequested&&(!document.activeElement||document.activeElement===document.body))mounted.querySelector("h2")?.focus({preventScroll:true});
         }).catch(()=>{homeRecommendationModule=null;if(!current())return;homeRecommendationLoadKey="";const mounted=app.querySelector("[data-home-recommendations]");if(mounted){mounted.removeAttribute("aria-busy");renderHomeRecommendationPlaceholder(mounted,true);}});
     }
@@ -7426,7 +7437,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         communityLoadError = false;
     }
     function invalidateCommunitySession() {
-        disposeCommunity();disposeHomeRecommendations();
+        disposeCommunity();disposeHomeRecommendations(true);
         if (isSocialProfileRoute()) renderStudyUpdate({ scrollPolicy:STUDY_SCROLL_POLICY.PRESERVE, viewportSnapshot:captureViewport() });
     }
     function beginCommunityTransition() {
@@ -7459,11 +7470,19 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         if(state.route==="profile"&&["guest","unavailable"].includes(status)){title=ru?"Мой профиль":"My profile";copy=ru?"Войдите, чтобы создать социальный профиль. Учиться и смотреть свой прогресс можно без аккаунта.":"Sign in to create your social profile. You can learn and view your progress without an account.";signIn=Boolean(import.meta.env.VITE_ACCOUNT_API_URL);}
         return `<section class="page community-page" data-community-view="${escapeAttr(status)}"><div class="section-head"><div><h1>${escapeHtml(state.route==="profile"?(ru?"Профиль":"Profile"):(ru?"Сообщество":"Community"))}</h1><p>${escapeHtml(ru ? "Общайся об изучении японского." : "Connect over learning Japanese.")}</p></div></div><article class="study-card"><h2>${escapeHtml(title)}</h2><p role="status">${escapeHtml(copy)}</p><div class="actions">${signIn ? `<button class="btn primary" data-action="account-open">${escapeHtml(ru ? "Войти / Настроить аккаунт" : "Sign in / Set up account")}</button>` : ""}${retry ? `<button class="btn ghost" data-action="community-retry">${escapeHtml(ru ? "Повторить" : "Retry")}</button>` : ""}<button class="btn ghost" data-action="route" data-route="home">${escapeHtml(ru ? "К обучению" : "Back to learning")}</button></div></article></section>`;
     }
+    function renderGuestCommunityPage() {
+        const ru=lang()==="ru";
+        return `<section class="page community-page community-guest-page" data-community-view="guest"><div class="section-head"><div><h1>${escapeHtml(ru?"Сообщество":"Community")}</h1><p>${escapeHtml(ru?"До 3 одобренных открытых рекомендаций доступны без аккаунта.":"Up to 3 approved public recommendations are available without an account.")}</p></div></div><section class="home-recommendations community-guest-recommendations ym-hide-content ym-disable-keys" data-home-recommendations data-community-guest-recommendations hidden></section><article class="study-card community-guest-intro"><h2>${escapeHtml(ru?"Войдите, чтобы участвовать":"Sign in to participate")}</h2><p>${escapeHtml(ru?"Для публикаций, лайков, комментариев и ответов нужен аккаунт. Учебный прогресс остаётся личным.":"An account is required to post, like, comment or reply. Your learning progress stays private.")}</p><div class="actions"><button class="btn primary" type="button" data-action="account-open">${escapeHtml(ru?"Войти / Создать аккаунт":"Sign in / Create account")}</button><button class="btn ghost" type="button" data-action="route" data-route="home">${escapeHtml(ru?"К обучению":"Back to learning")}</button></div></article></section>`;
+    }
     function renderCommunityPage() {
         const ru = lang() === "ru";
         if (!import.meta.env.VITE_ACCOUNT_API_URL) return renderCommunityFallback("unavailable", ru ? "Сообщество не подключено" : "Community is not connected", ru ? "Продолжайте обучение в гостевом режиме." : "You can keep learning as a guest.");
         const context = communityContext();
         if (!context) {
+            if(homeRecommendationContext()?.surface==="community") {
+                if(communityController||communityLoadKey)disposeCommunity();
+                return renderGuestCommunityPage();
+            }
             if (communityController || communityLoadKey) disposeCommunity();
             if (communityBlockedKey || !communitySession?.current() || accountView?.problem === "local-owner-changed" || !localProgressOwnership?.canUse())
                 return renderCommunityFallback("error", ru ? "Проверь аккаунт" : "Check your account", ru ? "Аккаунт изменился. Обнови страницу или проверь вход. Учебные данные не публикуются." : "The account changed. Reload or check your sign-in. Learning data is not published.", Boolean(import.meta.env.VITE_ACCOUNT_API_URL), true);

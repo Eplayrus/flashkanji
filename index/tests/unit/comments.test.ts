@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {commentOf,commentPageOf,renderComments,renderCommentsToggle,type CommentDto} from "../../src/features/community/comments";
+import {commentOf,commentPageOf,threadedCommentPageOf,replyPageOf,renderComments,renderCommentsToggle,type CommentDto} from "../../src/features/community/comments";
 const uid=(n:number)=>"00000000-0000-4000-8000-"+n.toString(16).padStart(12,"0");
 const POST=uid(1),OTHER=uid(2),AUTHOR=uid(3);
 const dto=(n=10,extra:Partial<CommentDto>={}):CommentDto=>({id:uid(n),postId:POST,author:{id:AUTHOR,alias:"Aster",official:false,avatarId:"moon"},text:"Helpful note",createdAt:1700000000000-n,own:false,reported:false,...extra});
@@ -63,5 +63,52 @@ describe("community discussion rendering",()=>{
   const error=parse(renderComments(POST,{commentCount:9,error:"<script>",loading:true,busy:true},"en"));
   expect(error.querySelector('[data-community-comments]')?.getAttribute("aria-busy")).toBe("true");expect(error.querySelector("[role=alert]")?.textContent).toContain("Could not complete");expect(error.querySelector("script")).toBeNull();
   expect(error.querySelector<HTMLTextAreaElement>("textarea")?.disabled).toBe(true);
+ });
+});
+ 
+describe("one-level threaded comment display",()=>{
+ const root=dto(10,{replyCount:2}),child=dto(11,{replyToId:root.id}),other=dto(12,{replyToId:root.id,own:true});
+ it("strictly separates opt-in root and reply pages, validates real counts and canonical parent",()=>{
+  const roots={comments:[root],commentCount:3,nextCursor:null};
+  expect(threadedCommentPageOf(roots,POST)).toEqual(roots);
+  expect(threadedCommentPageOf({comments:[child],commentCount:3,nextCursor:null},POST)).toBeNull();
+  expect(threadedCommentPageOf({comments:[root],commentCount:2,nextCursor:null},POST)).toBeNull();
+  expect(threadedCommentPageOf({comments:[dto()],commentCount:3,nextCursor:null},POST)).toBeNull();
+  const replies={comments:[child,other],commentCount:3,nextCursor:null,rootId:root.id,replyCount:2};
+  expect(replyPageOf(replies,POST,root.id)).toEqual(replies);
+  for(const value of [{...replies,rootId:OTHER},{...replies,replyCount:1},{...replies,commentCount:1},{...replies,comments:[dto()]},{...replies,comments:[{...child,replyToId:OTHER}]},{...replies,comments:[{...child,replyCount:2}]},{...replies,comments:[{...child,replyToId:child.id}]}])expect(replyPageOf(value,POST,root.id)).toBeNull();
+  expect(commentPageOf({comments:[root,child,other],commentCount:3,nextCursor:null},POST)).not.toBeNull();
+ });
+ it("shows compact reply controls only on opted-in roots and visible one-level children, preserves composer draft",()=>{
+  const page={comments:[root],commentCount:3,nextCursor:null},threads=new Map([[root.id,{expanded:true,page:{comments:[child,other],commentCount:3,nextCursor:null,rootId:root.id,replyCount:2}}]]);
+  for(const language of ["ru","en"] as const){
+   const closed=parse(renderComments(POST,{threaded:true,page},language));
+   expect(closed.querySelectorAll("[data-community-action=comment-reply]")).toHaveLength(1);
+   expect(closed.querySelector("[data-community-action=comment-replies-open]")?.getAttribute("data-reply-count")).toBe("2");
+   expect(closed.querySelector("[data-community-replies]")).toBeNull();
+   const opened=parse(renderComments(POST,{threaded:true,page,threads,draft:"Keep me",replyTarget:{rootId:root.id,commentId:child.id}},language));
+   expect(opened.querySelectorAll("[data-community-action=comment-reply]")).toHaveLength(3);
+   expect(opened.querySelectorAll("[data-community-replies]")).toHaveLength(1);
+   expect(opened.querySelectorAll("[data-community-replies] [data-community-comment]")).toHaveLength(2);
+   const childReply=opened.querySelector(`[data-community-action=comment-reply][data-comment-id="${child.id}"]`) as HTMLElement;
+   expect(childReply.dataset.rootId).toBe(root.id);
+   expect(opened.querySelector("[data-community-replying-to]")?.textContent).toContain(child.author.alias);
+   expect(opened.querySelector("[data-community-action=comment-reply-cancel]")).not.toBeNull();
+   expect(opened.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Keep me");
+   expect(opened.querySelector("[data-community-action=comment-replies-close]")?.getAttribute("aria-expanded")).toBe("true");
+  }
+  const stale=parse(renderComments(POST,{threaded:true,page,replyTarget:{rootId:root.id,commentId:child.id},draft:"Safe"}, "en"));
+  expect(stale.querySelector("[data-community-replying-to]")).toBeNull();expect(stale.querySelector("textarea")?.value).toBe("Safe");
+  const legacy=parse(renderComments(POST,{page:{comments:[root,child],commentCount:3,nextCursor:null},threads,replyTarget:{rootId:root.id,commentId:child.id}},"en"));
+  expect(legacy.querySelector("[data-community-action=comment-reply]")).toBeNull();expect(legacy.querySelectorAll("[data-community-comment]")).toHaveLength(2);
+ });
+ it("makes root deletion cascade explicit while child deletion stays single",()=>{
+  const owned={...root,own:true},page={comments:[owned],commentCount:3,nextCursor:null};
+  const threads=new Map([[root.id,{expanded:true,page:{comments:[child,other],commentCount:3,nextCursor:null,rootId:root.id,replyCount:2}}]]);
+  const rootConfirm=parse(renderComments(POST,{threaded:true,page,threads,deleteId:root.id},"en"));
+  expect(rootConfirm.querySelector(".community-comment-confirm")?.textContent).toContain("all its replies? Visible replies: 2");
+  const childConfirm=parse(renderComments(POST,{threaded:true,page,threads,deleteId:other.id},"en"));
+  expect(childConfirm.querySelector(".community-comment-confirm")?.textContent).toContain("Delete this comment?");
+  expect(childConfirm.querySelector(".community-comment-confirm")?.textContent).not.toContain("all its replies");
  });
 });

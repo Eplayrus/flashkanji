@@ -165,3 +165,69 @@ describe("Comments controller explicit lazy requests and idempotent retry",()=>{
   const req=vi.fn().mockResolvedValueOnce(json({...active,commentsEnabled:false})).mockResolvedValueOnce(json({posts:[post]}));vi.stubGlobal("fetch",req);const c=makeController();await c.start();expect(c.render("en")).not.toContain('data-community-comment-toggle');await act(c,"comments-open",{postId});const f=form("comment","Forged","comment");f.dataset.postId=postId;await c.submit(f);expect(req.mock.calls.length).toBe(2);
  });
 });
+
+describe("Threaded replies controller",()=>{
+ const uid=(n:number)=>"00000000-0000-4000-8000-"+n.toString(16).padStart(12,"0");
+ const postId=uid(300),rootId=uid(301),childId=uid(302),newId=uid(303),otherRoot=uid(304),author={id:uid(310),alias:"Visitor",official:false},learner={id:uid(311),alias:"Learner",official:false};
+ const active={...overview,profile:learner,commentsEnabled:true,threadedReplies:true,socialProfiles:true};
+ const post={id:postId,author,text:"Thread study note",createdAt:1700000000000,own:false,reported:false,commentCount:2};
+ const root={id:rootId,postId,author,text:"Root comment",createdAt:1700000001000,own:false,reported:false,replyCount:1};
+ const child={id:childId,postId,author:learner,text:"Visible child",createdAt:1700000002000,own:true,reported:false,replyToId:rootId};
+ const added={...child,id:newId,text:"A reply to the child",createdAt:1700000003000};
+ const roots=(replyCount=1,commentCount=2)=>({comments:[{...root,replyCount}],commentCount,nextCursor:null});
+ const replies=(comments=[child],replyCount=1,commentCount=2,nextCursor:string|null=null)=>({comments,replyCount,commentCount,rootId,nextCursor});
+ const start=()=>[json(active),json({posts:[post]}),json(roots())];
+ const params={postId,commentId:rootId,rootId},childParams={postId,commentId:childId,rootId};
+ function composer(text:string){const f=form("comment",text,"comment");f.dataset.postId=postId;return f;}
+ function view(c:CommunityController){const box=document.createElement("div");box.innerHTML=c.render("en");return box;}
+ it("loads root-only on demand, child branch only on expand, sends actual child target and validates canonical root with idempotent retry",async()=>{
+  const req=vi.fn().mockResolvedValueOnce(start()[0]).mockResolvedValueOnce(start()[1]).mockResolvedValueOnce(start()[2]).mockResolvedValueOnce(json(replies())).mockRejectedValueOnce(new TypeError("network")).mockResolvedValueOnce(json({comment:added,commentCount:3})).mockResolvedValueOnce(json(roots(2,3))).mockResolvedValueOnce(json(replies([added,child],2,3)));
+  vi.stubGlobal("fetch",req);const c=makeController();await c.start();expect(req).toHaveBeenCalledTimes(2);
+  await act(c,"comments-open",{postId});expect(req.mock.calls[2][0]).toContain("comments="+postId+"&threaded=1");
+  expect(view(c).querySelectorAll("[data-community-comment]")).toHaveLength(1);expect(req).toHaveBeenCalledTimes(3);
+  await act(c,"comment-replies-open",params);expect(req.mock.calls[3][0]).toContain("parentCommentId="+rootId);expect(view(c).querySelectorAll("[data-community-replies] [data-community-comment]")).toHaveLength(1);
+  await act(c,"comment-reply",childParams);expect(view(c).querySelector("[data-community-replying-to]")?.textContent).toContain(learner.alias);
+  const f=composer(added.text);await c.submit(f);const first=JSON.parse(req.mock.calls[4][1].body);expect(first).toMatchObject({postId,comment:added.text,replyToId:childId});
+  await act(c,"comment-reply",childParams);await c.submit(f);expect(JSON.parse(req.mock.calls[5][1].body)).toEqual(first);
+  expect(req.mock.calls[6][0]).toContain("&threaded=1");expect(req.mock.calls[7][0]).toContain("parentCommentId="+rootId);
+  const html=view(c);expect(html.querySelectorAll("[data-community-replies] [data-community-comment]")).toHaveLength(2);expect(html.querySelector("[data-community-replying-to]")).toBeNull();expect(html.querySelector<HTMLTextAreaElement>("textarea[name=comment]")?.value).toBe("");expect(html.querySelector("[data-community-comment-toggle]")?.textContent).toContain("3");
+ });
+ it("keeps typed draft on reply cancellation, rejects forged/hidden child targets and uses flat API when capability absent",async()=>{
+  const req=vi.fn().mockResolvedValueOnce(start()[0]).mockResolvedValueOnce(start()[1]).mockResolvedValueOnce(start()[2]).mockResolvedValueOnce(json(replies()));
+  vi.stubGlobal("fetch",req);const c=makeController();await c.start();await act(c,"comments-open",{postId});
+  await act(c,"comment-reply",childParams);expect(view(c).querySelector("[data-community-replying-to]")).toBeNull();
+  await act(c,"comment-replies-open",params);await act(c,"comment-reply",childParams);
+  const f=composer("Keep my draft");c.setField(f.querySelector("input")!);
+  await act(c,"comment-reply-cancel",childParams);expect(view(c).querySelector("[data-community-replying-to]")).toBeNull();expect(view(c).querySelector<HTMLTextAreaElement>("textarea[name=comment]")?.value).toBe("Keep my draft");
+  await act(c,"comment-reply",childParams);await act(c,"comment-replies-close",params);expect(view(c).querySelector("[data-community-replying-to]")).toBeNull();expect(c.render("en")).not.toContain(child.text);expect(view(c).querySelector<HTMLTextAreaElement>("textarea[name=comment]")?.value).toBe("Keep my draft");
+  await act(c,"comment-reply",{postId,commentId:rootId,rootId:otherRoot});expect(view(c).querySelector("[data-community-replying-to]")).toBeNull();expect(req).toHaveBeenCalledTimes(4);
+  const legacy=vi.fn().mockResolvedValueOnce(json({...active,threadedReplies:false})).mockResolvedValueOnce(json({posts:[post]})).mockResolvedValueOnce(json({comments:[child,root],commentCount:2,nextCursor:null}));vi.stubGlobal("fetch",legacy);const old=makeController();await old.start();await act(old,"comments-open",{postId});expect(legacy.mock.calls[2][0]).not.toContain("threaded=1");expect(view(old).querySelector("[data-community-action=comment-reply]")).toBeNull();expect(view(old).querySelectorAll("[data-community-comment]")).toHaveLength(2);
+ });
+ it("opens another page of child replies using exact cursor, reports visible child and refreshes the branch",async()=>{
+  const visitorChild={...child,author,own:false},older={...visitorChild,id:newId,text:"Older reply",createdAt:1700000001500};
+  const req=vi.fn().mockResolvedValueOnce(json(active)).mockResolvedValueOnce(json({posts:[{...post,commentCount:3}]})).mockResolvedValueOnce(json(roots(2,3))).mockResolvedValueOnce(json(replies([visitorChild],2,3,childId))).mockResolvedValueOnce(json(replies([older],2,3))).mockResolvedValueOnce(json({ok:true})).mockResolvedValueOnce(json(roots(2,3))).mockResolvedValueOnce(json(replies([{...visitorChild,reported:true},older],2,3)));
+  vi.stubGlobal("fetch",req);const c=makeController();await c.start();await act(c,"comments-open",{postId});await act(c,"comment-replies-open",params);await act(c,"comment-replies-more",params);
+  expect(req.mock.calls[4][0]).toContain("parentCommentId="+rootId+"&before="+childId);expect(view(c).querySelectorAll("[data-community-replies] [data-community-comment]")).toHaveLength(2);
+  await act(c,"comment-report",childParams);const rf=form("comment-report","spam","reason");rf.dataset.postId=postId;rf.dataset.commentId=childId;await c.submit(rf);expect(JSON.parse(req.mock.calls[5][1].body)).toEqual({commentId:childId,reason:"spam"});expect(view(c).querySelector(`[data-community-comment][data-comment-id="${childId}"] [data-community-comment-reported]`)).not.toBeNull();
+ });
+ it("keeps a pending reply outside published count and rejects incorrect canonical parent in mutation response",async()=>{
+  const pending={...added,status:"pending",revision:1,signals:[],own:undefined,reported:undefined};
+  const req=vi.fn().mockResolvedValueOnce(start()[0]).mockResolvedValueOnce(start()[1]).mockResolvedValueOnce(start()[2]).mockResolvedValueOnce(json({comment:{...added,replyToId:otherRoot},commentCount:3})).mockResolvedValueOnce(json({pending,commentCount:2},202)).mockResolvedValueOnce(json(roots())).mockResolvedValueOnce(json(replies()));
+  vi.stubGlobal("fetch",req);const c=makeController();await c.start();await act(c,"comments-open",{postId});await act(c,"comment-reply",params);const f=composer(added.text);await c.submit(f);expect(view(c).querySelector("[data-community-replying-to]")).not.toBeNull();expect(view(c).querySelector("[data-community-comment-toggle]")?.textContent).toContain("2");
+  await c.submit(f);expect(view(c).querySelector("[data-community-comment-pending]")).not.toBeNull();expect(view(c).querySelector("[data-community-comment-toggle]")?.textContent).toContain("2");expect(c.render("en")).not.toContain(added.text);
+ });
+ it("deletes only an owned child, then refreshes real count; deleting owned root removes thread and reply target",async()=>{
+  const ownRoot={...root,author:learner,own:true},page={comments:[ownRoot],commentCount:2,nextCursor:null};
+  const req=vi.fn().mockResolvedValueOnce(json(active)).mockResolvedValueOnce(json({posts:[post]})).mockResolvedValueOnce(json(page)).mockResolvedValueOnce(json(replies())).mockResolvedValueOnce(json({ok:true,commentCount:1})).mockResolvedValueOnce(json({comments:[{...ownRoot,replyCount:0}],commentCount:1,nextCursor:null})).mockResolvedValueOnce(json(replies([],0,1))).mockResolvedValueOnce(json({ok:true,commentCount:0})).mockResolvedValueOnce(json({comments:[],commentCount:0,nextCursor:null}));
+  vi.stubGlobal("fetch",req);const c=makeController();await c.start();await act(c,"comments-open",{postId});await act(c,"comment-replies-open",params);
+  await act(c,"comment-delete",childParams);await act(c,"comment-delete-confirm",childParams);expect(JSON.parse(req.mock.calls[4][1].body)).toEqual({postId,commentId:childId,delete:true});expect(c.render("en")).not.toContain(child.text);
+  await act(c,"comment-reply",params);await act(c,"comment-delete",params);expect(view(c).querySelector(".community-comment-confirm")?.textContent).toContain("all its replies");await act(c,"comment-delete-confirm",params);expect(JSON.parse(req.mock.calls[7][1].body)).toEqual({postId,commentId:rootId,delete:true});expect(view(c).querySelectorAll("[data-community-comment]")).toHaveLength(0);expect(view(c).querySelector("[data-community-replying-to]")).toBeNull();
+ });
+ it("drops delayed child response on account invalidation, never leaking stale content",async()=>{
+  let release!:(r:Response)=>void;const held=new Promise<Response>(resolve=>{release=resolve;});
+  const req=vi.fn().mockResolvedValueOnce(start()[0]).mockResolvedValueOnce(start()[1]).mockResolvedValueOnce(start()[2]).mockReturnValueOnce(held);
+  vi.stubGlobal("fetch",req);let current=true;const changed=vi.fn(),c=new CommunityController({baseUrl:"http://localhost",accountId:"account-A",isCurrent:()=>current,onChange:changed,onIdentityMismatch:vi.fn()});
+  await c.start();await act(c,"comments-open",{postId});const work=act(c,"comment-replies-open",params);await vi.waitFor(()=>expect(req).toHaveBeenCalledTimes(4));
+  current=false;c.dispose();const before=changed.mock.calls.length;release(json(replies()));await work;expect(changed).toHaveBeenCalledTimes(before);expect(c.render("en")).not.toContain(child.text);expect(req.mock.calls[3][1].signal.aborted).toBe(true);
+ });
+});

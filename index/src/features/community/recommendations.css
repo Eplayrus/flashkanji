@@ -31,3 +31,12 @@
 .home-recommendations{--accent:#c6a05d;--accent-1:#c6a05d;--accent-2:#b28d50;--accent-3:#c6a05d;--accent-4:#c6a05d;}
 .home-recommendations :is(.btn,a):focus-visible{outline:2px solid #d5ae65;outline-offset:3px;box-shadow:none;}
 .home-recommendations :is(.home-rec-refresh,.home-rec-link):hover{border-color:#b18b52;box-shadow:none;}
+/* Guest Community reuses the same bounded public cards and display cache. */
+.community-guest-page{max-width:860px;margin-inline:auto;display:grid;gap:14px;min-width:0}
+.community-guest-intro{display:grid;gap:8px;min-width:0}
+.community-guest-intro h2,.community-guest-intro p{margin:0;overflow-wrap:anywhere}
+.community-guest-intro p{color:var(--muted);line-height:1.45}
+.community-guest-recommendations .home-rec-list{grid-template-columns:minmax(0,1fr)}
+.community-guest-recommendations .home-rec-post{padding:12px}
+.community-guest-intro .btn{min-height:44px}
+@media(max-width:420px){.community-guest-page{gap:10px}.community-guest-intro .actions .btn{flex:1 1 124px}}

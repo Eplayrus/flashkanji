@@ -15,3 +15,29 @@ describe("home recommendations",()=>{
 });
 
 it("limits displayed public text to five minutes, never polls on expiry, and handles 429 with no automatic retry",async()=>{vi.useFakeTimers();try{const fetcher=vi.fn().mockResolvedValueOnce(json({posts:[post]})).mockResolvedValueOnce(json({error:"rate_limited"},429));const block=new HomeRecommendations({baseUrl:"http://localhost",accountId:null,isCurrent:()=>true,onIdentityFailure:vi.fn(),fetchImpl:fetcher as typeof fetch});const el=host();block.attach(el,"en");await block.start();expect(el.querySelectorAll("[data-recommendation-post]")).toHaveLength(1);await vi.advanceTimersByTimeAsync(5*60_000);expect(el.dataset.recommendationStatus).toBe("expired");expect(el.querySelectorAll("[data-recommendation-post]")).toHaveLength(0);expect(fetcher).toHaveBeenCalledTimes(1);await block.refresh();expect(el.dataset.recommendationStatus).toBe("limited");expect(el.textContent).toContain("Learning works as usual");await vi.advanceTimersByTimeAsync(5*60_000);expect(fetcher).toHaveBeenCalledTimes(2);block.dispose();}finally{vi.useRealTimers();}});
+
+describe("shared read-only guest Community surface",()=>{
+ it("reattaches the same anonymous instance across Home and guest Community without a duplicate GET, keeping only public text/IDs",async()=>{
+  const rich={...post,author:{...post.author,accountId:"PRIVATE-A",avatarId:"moon"},accountId:"PRIVATE-B",xp:999999,commentCount:31,likeCount:42,liked:true,own:true,reported:false};
+  const fetcher=vi.fn().mockResolvedValue(json({posts:[rich,official]})),onIdentityFailure=vi.fn();
+  const controller=new HomeRecommendations({baseUrl:"http://localhost",accountId:null,isCurrent:()=>true,onIdentityFailure,fetchImpl:fetcher as typeof fetch});
+  const first=host();controller.attach(first,"en","home");await controller.start();
+  expect(first.querySelector("[data-recommendation-action=open-community]")).not.toBeNull();
+  const guest=host();controller.attach(guest,"ru","community");await controller.start();
+  expect(fetcher).toHaveBeenCalledTimes(1);expect(first.childElementCount).toBe(0);
+  expect(guest.querySelector("h2")?.textContent).toBe("Открытые рекомендации");
+  expect(guest.querySelectorAll("[data-recommendation-post]")).toHaveLength(2);
+  expect(guest.querySelector("[data-recommendation-action=open-community]")).toBeNull();
+  expect(guest.querySelector("[data-community-action], [data-community-comment-toggle], [data-community-form], img, form, a")).toBeNull();
+  expect(guest.innerHTML).not.toContain("PRIVATE-A");expect(guest.innerHTML).not.toContain("PRIVATE-B");expect(guest.innerHTML).not.toContain("999999");
+  expect(fetcher.mock.calls[0][1].credentials).toBe("omit");expect(new Headers(fetcher.mock.calls[0][1].headers).has("X-FK-Account-ID")).toBe(false);
+  const back=host();controller.attach(back,"en","home");await controller.start();expect(fetcher).toHaveBeenCalledTimes(1);expect(guest.childElementCount).toBe(0);expect(back.querySelector("[data-recommendation-action=open-community]")).not.toBeNull();
+  controller.dispose();
+ });
+ it.each([401,409,404,429,503])("guest %s stays read-only and never triggers identity refresh or automatic retries",async(status)=>{
+  const fetcher=vi.fn().mockResolvedValue(json({error:"unavailable"},status)),onIdentityFailure=vi.fn(),controller=new HomeRecommendations({baseUrl:"http://localhost",accountId:null,isCurrent:()=>true,onIdentityFailure,fetchImpl:fetcher as typeof fetch});
+  const guest=host();controller.attach(guest,"en","community");await controller.start();expect(fetcher).toHaveBeenCalledTimes(1);expect(onIdentityFailure).not.toHaveBeenCalled();expect(guest.querySelectorAll("[data-recommendation-post]")).toHaveLength(0);
+  const expected=status===429?"limited":status===503?"error":"unavailable";expect(guest.dataset.recommendationStatus).toBe(expected);
+  const home=host();controller.attach(home,"ru","home");await controller.start();expect(fetcher).toHaveBeenCalledTimes(1);expect(home.dataset.recommendationStatus).toBe(expected);controller.dispose();
+ });
+});
