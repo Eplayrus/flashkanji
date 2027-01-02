@@ -1,4 +1,5 @@
 import localeRegistry from "../public/locales/registry.json";
+import { validMangaLesson } from "./features/manga/catalog";
 
 export const ROUTES = [
   "home",
@@ -178,6 +179,12 @@ export function parseHash(hash: string): ParsedRoute {
   const requested = (segments[0] || "home").toLowerCase();
 
   if (!segments.length) return valid("hash", "home", raw, segments);
+
+  if (requested === "manga") {
+    if (segments.length === 1) return valid("hash", "manga", raw, segments);
+    if (segments.length === 2 && validMangaLesson(segments[1])) return valid("hash", "manga", raw, segments, { lessonId: segments[1] });
+    return invalidHash("unknown-route", raw, segments);
+  }
 
   if (requested === "jlpt") {
     if (segments.length < 2 || segments.length > 3) return invalidHash("unknown-route", raw, segments);

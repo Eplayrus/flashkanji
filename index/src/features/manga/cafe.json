@@ -1,0 +1,620 @@
+{
+  "id": "cafe",
+  "level": "N5",
+  "title": {
+    "ru": "Один кофе, пожалуйста",
+    "en": "One coffee, please"
+  },
+  "story": {
+    "ru": "После игр Ева зашла в кафе. Она делает заказ, уточняет цену и благодарит сотрудницу.",
+    "en": "After gaming, Eva stops at a café. She orders a drink, asks the price and thanks the employee."
+  },
+  "goal": {
+    "ru": "Я могу вежливо заказать один напиток, понять уточняющий вопрос и спросить цену.",
+    "en": "I can politely order one drink, understand a clarification question and ask the price."
+  },
+  "levels": [
+    {
+      "id": "N5",
+      "title": {
+        "ru": "Первые диалоги",
+        "en": "First conversations"
+      },
+      "status": "pilot"
+    },
+    {
+      "id": "N4",
+      "title": {
+        "ru": "Повседневная жизнь",
+        "en": "Everyday life"
+      },
+      "status": "planned"
+    },
+    {
+      "id": "N3",
+      "title": {
+        "ru": "Больше общения",
+        "en": "More communication"
+      },
+      "status": "planned"
+    },
+    {
+      "id": "N2",
+      "title": {
+        "ru": "Оттенки и стиль",
+        "en": "Nuance and register"
+      },
+      "status": "planned"
+    },
+    {
+      "id": "N1",
+      "title": {
+        "ru": "Сложные темы",
+        "en": "Advanced topics"
+      },
+      "status": "planned"
+    }
+  ],
+  "panels": [
+    {
+      "id": "p1",
+      "image": "panel-01.webp",
+      "alt": {
+        "ru": "Ева стоит у стойки кафе и вежливо заказывает один кофе.",
+        "en": "Eva stands at a café counter and politely orders one coffee."
+      },
+      "lines": [
+        {
+          "id": "u1",
+          "speaker": "eva",
+          "jp": [
+            {
+              "text": "すみません。コーヒーを"
+            },
+            {
+              "text": "一",
+              "reading": "ひと"
+            },
+            {
+              "text": "つください。"
+            }
+          ],
+          "translation": {
+            "ru": "Извините. Один кофе, пожалуйста.",
+            "en": "Excuse me. One coffee, please."
+          },
+          "grammar": {
+            "ru": "を указывает на предмет действия: コーヒー. 一つ（ひとつ） — «один» при счёте предметов; здесь чашка кофе. Схема «предмет + を + количество + ください» помогает вежливо сделать заказ.",
+            "en": "を marks the object: コーヒー. 一つ (ひとつ) means one item, here one coffee. “Item + を + quantity + ください” is a polite way to order."
+          }
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "image": "panel-02.webp",
+      "alt": {
+        "ru": "Кассирша показывает чашку горячего кофе и уточняет заказ.",
+        "en": "The cashier indicates a hot coffee and clarifies the order."
+      },
+      "lines": [
+        {
+          "id": "u2",
+          "speaker": "employee",
+          "jp": [
+            {
+              "text": "はい。ホットですか。"
+            }
+          ],
+          "translation": {
+            "ru": "Хорошо. Горячий?",
+            "en": "Certainly. Hot coffee?"
+          },
+          "grammar": {
+            "ru": "ホット — заимствование от английского hot. Здесь сокращённый вопрос ホットですか («горячий?»), в кафе так уточняют, горячий ли напиток. Частица か отмечает вопрос.",
+            "en": "ホット is borrowed from English “hot”. The short question ホットですか asks whether the drink should be hot. Final か marks a question."
+          }
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "image": "panel-03.webp",
+      "alt": {
+        "ru": "Ева подтверждает заказ и достаёт кошелёк, спрашивая цену.",
+        "en": "Eva confirms the order and gets her wallet while asking the price."
+      },
+      "lines": [
+        {
+          "id": "u3",
+          "speaker": "eva",
+          "jp": [
+            {
+              "text": "はい。いくらですか。"
+            }
+          ],
+          "translation": {
+            "ru": "Да. Сколько стоит?",
+            "en": "Yes. How much is it?"
+          },
+          "grammar": {
+            "ru": "はい подтверждает, что кофе горячий. いくらですか — вежливый вопрос о цене. Не нужно повторно называть напиток: он уже понятен из контекста.",
+            "en": "はい confirms the drink should be hot. いくらですか is a polite price question. The item need not be repeated because the context makes it clear."
+          }
+        }
+      ]
+    },
+    {
+      "id": "p4",
+      "image": "panel-04.webp",
+      "alt": {
+        "ru": "Кассирша передаёт Еве ту же чашку; Ева благодарит.",
+        "en": "The cashier hands Eva the same cup, and Eva thanks her."
+      },
+      "lines": [
+        {
+          "id": "u4",
+          "speaker": "employee",
+          "jp": [
+            {
+              "text": "五百",
+              "reading": "ごひゃく"
+            },
+            {
+              "text": "円",
+              "reading": "えん"
+            },
+            {
+              "text": "です。"
+            }
+          ],
+          "translation": {
+            "ru": "Пятьсот иен.",
+            "en": "500 yen."
+          },
+          "grammar": {
+            "ru": "五百（ごひゃく） — 500; 円（えん） — иена. Запомни показ цены: число + 円 + です. В разговоре о цене です оформляет ответ вежливо.",
+            "en": "五百 (ごひゃく) means 500; 円 (えん) is yen. To state a price use number + 円 + です. The polite ending です completes the answer."
+          }
+        },
+        {
+          "id": "u5",
+          "speaker": "eva",
+          "jp": [
+            {
+              "text": "ありがとうございます。"
+            }
+          ],
+          "translation": {
+            "ru": "Большое спасибо.",
+            "en": "Thank you very much."
+          },
+          "grammar": {
+            "ru": "Вежливая благодарность. Ева отвечает сотруднице после обычного заказа.",
+            "en": "A polite expression of thanks. Eva thanks the employee after ordering."
+          }
+        }
+      ]
+    }
+  ],
+  "vocabulary": [
+    {
+      "jp": [
+        {
+          "text": "コーヒー"
+        }
+      ],
+      "ru": "кофе",
+      "en": "coffee"
+    },
+    {
+      "jp": [
+        {
+          "text": "一",
+          "reading": "ひと"
+        },
+        {
+          "text": "つ"
+        }
+      ],
+      "ru": "один предмет / одна порция",
+      "en": "one item / one serving"
+    },
+    {
+      "jp": [
+        {
+          "text": "二",
+          "reading": "ふた"
+        },
+        {
+          "text": "つ"
+        }
+      ],
+      "ru": "два предмета / две порции",
+      "en": "two items / two servings"
+    },
+    {
+      "jp": [
+        {
+          "text": "ください"
+        }
+      ],
+      "ru": "дайте, пожалуйста",
+      "en": "please give me / please"
+    },
+    {
+      "jp": [
+        {
+          "text": "ホット"
+        }
+      ],
+      "ru": "горячий (напиток)",
+      "en": "hot (drink)"
+    },
+    {
+      "jp": [
+        {
+          "text": "アイス"
+        }
+      ],
+      "ru": "холодный, со льдом (напиток)",
+      "en": "iced (drink)"
+    },
+    {
+      "jp": [
+        {
+          "text": "いくら"
+        }
+      ],
+      "ru": "сколько стоит",
+      "en": "how much (price)"
+    },
+    {
+      "jp": [
+        {
+          "text": "五百",
+          "reading": "ごひゃく"
+        },
+        {
+          "text": "円",
+          "reading": "えん"
+        }
+      ],
+      "ru": "500 иен",
+      "en": "500 yen"
+    },
+    {
+      "jp": [
+        {
+          "text": "水",
+          "reading": "みず"
+        }
+      ],
+      "ru": "вода",
+      "en": "water"
+    },
+    {
+      "jp": [
+        {
+          "text": "ありがとうございます。"
+        }
+      ],
+      "ru": "большое спасибо",
+      "en": "thank you very much"
+    }
+  ],
+  "notes": [
+    {
+      "title": {
+        "ru": "Вежливый заказ",
+        "en": "Polite ordering"
+      },
+      "example": [
+        {
+          "text": "コーヒーを"
+        },
+        {
+          "text": "一",
+          "reading": "ひと"
+        },
+        {
+          "text": "つください。／"
+        },
+        {
+          "text": "水",
+          "reading": "みず"
+        },
+        {
+          "text": "を"
+        },
+        {
+          "text": "二",
+          "reading": "ふた"
+        },
+        {
+          "text": "つください。"
+        }
+      ],
+      "body": {
+        "ru": "Предмет + を + количество + ください. Частица を произносится お. В первом примере один кофе; во втором две порции воды. Количества ひとつ и ふたつ означают «один» и «два».",
+        "en": "Item + を + quantity + ください. The particle を is pronounced o. The first example orders one coffee; the second orders two servings of water. ひとつ and ふたつ mean one and two items."
+      }
+    },
+    {
+      "title": {
+        "ru": "Вопрос о цене",
+        "en": "Asking the price"
+      },
+      "example": [
+        {
+          "text": "いくらですか。"
+        },
+        {
+          "text": "五百",
+          "reading": "ごひゃく"
+        },
+        {
+          "text": "円",
+          "reading": "えん"
+        },
+        {
+          "text": "です。"
+        }
+      ],
+      "body": {
+        "ru": "いくらですか спрашивает «сколько стоит?». Цена: число + 円 + です. Для 500 используется 五百（ごひゃく）; 百（ひゃく） означает сто. В устной речи контекст показывает, о каком предмете спрашивают.",
+        "en": "いくらですか asks “how much is it?”. State the price with number + 円 + です. 五百 (ごひゃく) means 500; 百 (ひゃく) means one hundred. Context tells the listener what item you mean."
+      }
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "prompt": {
+        "ru": "Что заказала Ева?",
+        "en": "What did Eva order?"
+      },
+      "options": [
+        {
+          "id": "a",
+          "jp": [
+            {
+              "text": "水",
+              "reading": "みず"
+            },
+            {
+              "text": "を"
+            },
+            {
+              "text": "二",
+              "reading": "ふた"
+            },
+            {
+              "text": "つ。"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "jp": [
+            {
+              "text": "コーヒーを"
+            },
+            {
+              "text": "一",
+              "reading": "ひと"
+            },
+            {
+              "text": "つ。"
+            }
+          ]
+        },
+        {
+          "id": "c",
+          "jp": [
+            {
+              "text": "コーヒーを"
+            },
+            {
+              "text": "二",
+              "reading": "ふた"
+            },
+            {
+              "text": "つ。"
+            }
+          ]
+        }
+      ],
+      "answer": "b",
+      "why": {
+        "ru": "В заказе コーヒーを一つください Ева просит один кофе.",
+        "en": "コーヒーを一つください asks for one coffee."
+      }
+    },
+    {
+      "id": "q2",
+      "prompt": {
+        "ru": "Как вежливо попросить две порции воды?",
+        "en": "How do you politely ask for two servings of water?"
+      },
+      "options": [
+        {
+          "id": "a",
+          "jp": [
+            {
+              "text": "水",
+              "reading": "みず"
+            },
+            {
+              "text": "を"
+            },
+            {
+              "text": "一",
+              "reading": "ひと"
+            },
+            {
+              "text": "つください。"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "jp": [
+            {
+              "text": "いくらですか。"
+            }
+          ]
+        },
+        {
+          "id": "c",
+          "jp": [
+            {
+              "text": "水",
+              "reading": "みず"
+            },
+            {
+              "text": "を"
+            },
+            {
+              "text": "二",
+              "reading": "ふた"
+            },
+            {
+              "text": "つください。"
+            }
+          ]
+        }
+      ],
+      "answer": "c",
+      "why": {
+        "ru": "水 означает воду, 二つ — две порции; ください делает просьбу вежливой.",
+        "en": "水 means water, 二つ means two servings, and ください makes the request polite."
+      }
+    },
+    {
+      "id": "q3",
+      "prompt": {
+        "ru": "Кассирша ответила 五百円です。 Сколько стоит кофе?",
+        "en": "The cashier says 五百円です。 How much does the coffee cost?"
+      },
+      "options": [
+        {
+          "id": "a",
+          "jp": [
+            {
+              "text": "五百",
+              "reading": "ごひゃく"
+            },
+            {
+              "text": "円",
+              "reading": "えん"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "jp": [
+            {
+              "text": "百",
+              "reading": "ひゃく"
+            },
+            {
+              "text": "円",
+              "reading": "えん"
+            }
+          ]
+        },
+        {
+          "id": "c",
+          "jp": [
+            {
+              "text": "千",
+              "reading": "せん"
+            },
+            {
+              "text": "円",
+              "reading": "えん"
+            }
+          ]
+        }
+      ],
+      "answer": "a",
+      "why": {
+        "ru": "五百 — 500, 円 — иена; пятьсот иен.",
+        "en": "五百 means 500 and 円 means yen: five hundred yen."
+      }
+    },
+    {
+      "id": "q4",
+      "prompt": {
+        "ru": "Что сказать, чтобы узнать цену?",
+        "en": "What do you say to ask the price?"
+      },
+      "options": [
+        {
+          "id": "a",
+          "jp": [
+            {
+              "text": "ホットですか。"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "jp": [
+            {
+              "text": "ありがとうございます。"
+            }
+          ]
+        },
+        {
+          "id": "c",
+          "jp": [
+            {
+              "text": "いくらですか。"
+            }
+          ]
+        }
+      ],
+      "answer": "c",
+      "why": {
+        "ru": "いくらですか — вежливый вопрос о цене.",
+        "en": "いくらですか is a polite question about the price."
+      }
+    }
+  ],
+  "task": {
+    "ru": "Представь, что ты в кафе. Закажи две порции воды, спроси цену, представь ответ 500 иен и поблагодари. Произнеси реплики вслух.",
+    "en": "Imagine you are in a café. Order two servings of water, ask the price, imagine the answer is 500 yen, and thank the employee. Say your lines aloud."
+  },
+  "sample": [
+    {
+      "text": "すみません。"
+    },
+    {
+      "text": "水",
+      "reading": "みず"
+    },
+    {
+      "text": "を"
+    },
+    {
+      "text": "二",
+      "reading": "ふた"
+    },
+    {
+      "text": "つください。 — いくらですか。 — "
+    },
+    {
+      "text": "五百",
+      "reading": "ごひゃく"
+    },
+    {
+      "text": "円",
+      "reading": "えん"
+    },
+    {
+      "text": "です。 — ありがとうございます。"
+    }
+  ]
+}

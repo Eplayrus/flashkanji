@@ -28,3 +28,10 @@
 .manga-downloads{display:flex;flex-wrap:wrap;gap:8px}.manga-disclaimer{font-size:.85rem;line-height:1.5;opacity:.9}.manga-instruction{line-height:1.55;margin:0}
 @media(max-width:700px){.manga-levels{grid-template-columns:repeat(2,minmax(0,1fr))}.manga-panels{grid-template-columns:minmax(0,1fr)}.manga-heading{flex-wrap:wrap}.manga-vocab{grid-template-columns:minmax(0,1fr)}}
 .manga-feedback{display:none}.manga-feedback.unselected{display:block}.manga-question:has(input:checked) .manga-feedback.unselected{display:none}.manga-question:has(input[data-correct="true"]:checked) .manga-feedback.correct{display:block;font-weight:700;color:#4ea66c}.manga-question:has(input[data-correct="false"]:checked) .manga-feedback.incorrect{display:block;font-weight:700;color:#c97655}
+.manga-lesson-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.manga-lesson-link{display:grid;gap:4px;padding:12px 14px;min-height:84px;border:1px solid var(--border,#74664f);border-radius:12px;color:var(--text);text-decoration:none;line-height:1.35}
+.manga-lesson-link.is-current{border:2px solid #bd984e;background:rgba(189,152,78,.10)}
+.manga-lesson-link:hover,.manga-lesson-link:focus-visible{outline:2px solid #bd984e;outline-offset:2px}
+.manga-lesson-link small,.manga-lesson-link span{font-size:.82rem;opacity:.85}
+.manga-art-draft{min-height:170px;padding:34px 18px 20px;display:grid;align-content:center;gap:6px;line-height:1.45;color:#f8e7c4;background:linear-gradient(145deg,#2c241c,#171715)}
+.manga-art-draft p{margin:0}.manga-draft-note{border-left:3px solid #bd984e;padding:8px 12px}

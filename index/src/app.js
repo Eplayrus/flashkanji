@@ -545,6 +545,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             || (route === "textbooks" && textbookLevel !== state.activeTextbookLevel)
             || (route === "textbooks" && textbookSubroute !== state.activeTextbookSubroute)
             || (route === "jlpt-lesson" && jlptLessonLevel !== state.activeJlptLesson)
+            || (route === "manga" && (params.lessonId || "exit") !== (state.routeMatch?.params?.lessonId || "exit"))
             || (route === "learn" && learnView !== state.activeLearnView)
             || (route === "learn" && learnNodeId !== state.activeLearnNodeId)
             || (route === "learn" && learnLegacyLessonId !== state.activeLearnLegacyLessonId)
@@ -7113,7 +7114,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     }
     let mangaRenderer = null, mangaRendererPromise = null, mangaRendererError = false;
     function renderMangaRoute() {
-        if (mangaRenderer) return mangaRenderer(lang());
+        if (mangaRenderer) return mangaRenderer(lang(), state.routeMatch?.params?.lessonId || "exit");
         if (!mangaRendererPromise && !mangaRendererError) {
             mangaRendererPromise = import("./features/manga/page").then(module => {
                 mangaRenderer = module.renderMangaPage;
@@ -7213,7 +7214,8 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             if (newMangaPreview && newMangaPreview.dataset.previewLang === existingMangaPreview.dataset.previewLang)
                 newMangaPreview.replaceWith(existingMangaPreview);
             observeMangaHomePreview(app.querySelector("fk-manga-preview"));
-            if (mangaControls) Array.from(app.querySelectorAll("[data-manga-lesson] details, [data-manga-lesson] input")).forEach((el, i) => {
+            const newManga = app.querySelector("[data-manga-lesson]");
+            if (mangaControls && newManga?.dataset.mangaLesson === oldManga.dataset.mangaLesson) Array.from(newManga.querySelectorAll("details, input")).forEach((el, i) => {
                 if (typeof mangaControls[i] === "boolean") {
                     if (el.tagName === "DETAILS") el.open = mangaControls[i]; else el.checked = mangaControls[i];
                 }
