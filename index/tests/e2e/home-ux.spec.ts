@@ -23,9 +23,12 @@ for(const viewport of [{width:320,height:700},{width:390,height:844},{width:1440
     const metrics=await page.evaluate(()=>{
       const hero=document.querySelector(".home-v2-hero")!.getBoundingClientRect();
       const visible=[...document.querySelectorAll(".home-v2 button,.home-v2 a[href]")].filter(element=>element.getClientRects().length);
-      return {hero:hero.height, controls:visible.length};
+      const carouselControls=visible.filter(el=>el.matches("fk-manga-preview [data-preview-control]"));
+      return {hero:hero.height, controls:visible.length-carouselControls.length, carouselControls:carouselControls.length};
     });
     expect(metrics.hero).toBeLessThan(340);expect(metrics.controls).toBeLessThanOrEqual(7);
+    // The requested interactive preview adds exactly previous, next and pause; no other extra controls.
+    expect(metrics.carouselControls).toBe(3);
     await page.locator("#headerSettings summary").click();
     await expect(page.locator("[data-action=theme]")).toBeVisible();
     await expect(page.locator("[data-action=export]")).toBeVisible();

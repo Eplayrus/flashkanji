@@ -1,3 +1,4 @@
+import { renderMangaHomePreview, observeMangaHomePreview } from "./features/manga/homePreview";
 import { NOT_FOUND_ROUTE, createRenderCoordinator, installHashRouter, isAppShellPathname, isRegisteredRoute, matchPathname, notFound, parseHash } from "./router";
 import { calculateNextProgress, createReviewSession, dueReviewCards, enrollMissingCards, reconcileCardAliases, countCanonicalReviews, migrateCardProgress } from "./services/srs";
 import { readStoredProgress, writeStoredProgress, migrateCardMap, STORAGE_KEY } from "./services/storage";
@@ -7206,7 +7207,12 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 return;
             const oldManga = state.route === "manga" ? app.querySelector("[data-manga-lesson]") : null;
             const mangaControls = oldManga ? Array.from(oldManga.querySelectorAll("details, input")).map(el => el.tagName === "DETAILS" ? el.open : el.checked) : null;
+            const existingMangaPreview = state.route === "home" ? app.querySelector("fk-manga-preview") : null;
             app.innerHTML = `${html}${renderSiteFooter()}${renderGlobalOverlays()}`;
+            const newMangaPreview = existingMangaPreview && app.querySelector("fk-manga-preview");
+            if (newMangaPreview && newMangaPreview.dataset.previewLang === existingMangaPreview.dataset.previewLang)
+                newMangaPreview.replaceWith(existingMangaPreview);
+            observeMangaHomePreview(app.querySelector("fk-manga-preview"));
             if (mangaControls) Array.from(app.querySelectorAll("[data-manga-lesson] details, [data-manga-lesson] input")).forEach((el, i) => {
                 if (typeof mangaControls[i] === "boolean") {
                     if (el.tagName === "DETAILS") el.open = mangaControls[i]; else el.checked = mangaControls[i];
@@ -9374,7 +9380,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           </div>
         </section>
         ${homeReaderOpen ? `<section class="home-v2-panel" id="home-reader-panel"><button type="button" class="home-panel-close" data-action="home-panel-toggle" data-panel="reader" aria-expanded="true">${escapeHtml(ru ? "Свернуть чтение" : "Collapse reading")} <span aria-hidden="true">−</span></button>${renderDailyReader()}</section>` : ""}
-        <article class="study-card"><div class="section-head"><div><p class="eyebrow">FLASH KANJI · MANGA</p><h2>${escapeHtml(ru ? "Комиксы с Евой" : "Manga with Eva")}</h2><p>${escapeHtml(ru ? "Японские реплики, перевод по нажатию и PDF." : "Tap Japanese dialogue for translations; download the PDF.")}</p></div><a class="btn ghost" href="#manga" data-manga-entry>${escapeHtml(ru ? "Открыть комикс" : "Open manga")}</a></div></article>
+        ${renderMangaHomePreview(ru)}
         <section class="home-v2-secondary" aria-label="${escapeAttr(ru ? "Дополнительные возможности" : "More learning tools")}">
           <button type="button" class="home-v2-tools" data-action="home-panel-toggle" data-panel="tools" aria-expanded="${homeToolsOpen}" aria-controls="home-extra-panel"><span><strong>${escapeHtml(ru ? "Ещё возможности" : "More tools")}</strong><small>${escapeHtml(ru ? "Кана, учебники, прогресс и общение" : "Kana, textbooks, progress and dialogue")}</small></span><b aria-hidden="true">${homeToolsOpen ? "−" : "+"}</b></button>
           ${homeToolsOpen ? `<div class="home-v2-extra" id="home-extra-panel">

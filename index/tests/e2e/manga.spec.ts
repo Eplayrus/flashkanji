@@ -15,7 +15,7 @@ for(const locale of ["ru","en"]){
     page.on("request",r=>requests.push(r.url()));
     await page.goto("./#home");
     await expect(page.locator(".home-v2")).toBeVisible();
-    expect(requests.some(url=>url.includes("/manga/exit/"))).toBe(false);
+    expect(requests.some(url=>url.includes("/manga/exit/lesson-01-"))).toBe(false);
     await expect(page.locator("[data-manga-entry]")).toBeVisible();
     await page.locator("[data-manga-entry]").click();
     await expect(page).toHaveURL(/#manga$/);
