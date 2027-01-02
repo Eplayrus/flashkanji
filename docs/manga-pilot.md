@@ -1,0 +1,14 @@
+# Flash Kanji — manga pilot 01
+Original dialogue, artwork via Gemini Nano Banana 3, Russian and English translations. N5-oriented pilot, not an official JLPT course; N4–N1 are planned. Japanese and furigana are unchanged across locales. No protected textbook pages, dialogues, artwork, translations or exercises have been copied.
+
+Research:
+- [GENKI 3](https://genki3.japantimes.co.jp/en/intro/index.html): recurring cast, staged communicative dialogue and grammar, then reading and writing.
+- [Marugoto](https://marugoto.jpf.go.jp/en/teacher/feature/): Can-do outcomes and meaningful action, followed by language analysis.
+- [Irodori](https://www.irodori.jpf.go.jp/en/about.html): everyday communicative tasks, downloadable resources, localized instructions; [reuse conditions](https://www.irodori.jpf.go.jp/en/privacy.html).
+- [Minna no Nihongo](https://www.3anet.co.jp/np/en/books/1300/): cumulative grammar, models, dialogues and practice, separate multilingual guidance.
+- [JLPT assessment](https://www.jlpt.jp/sp/e/about/points.html) and [CEFR reference](https://www.jlpt.jp/e/cefrlevel/cefrnews.html): JLPT assesses language knowledge/reception rather than production; level tags are pedagogical estimates, not official exhaustive lists or proficiency guarantees.
+
+Planned progression: N5 — daily survival and kana/intro kanji; N4 — routines, shopping, invitations; N3 — work, gaming, relationships and narrative inference; N2 — nuanced arguments, workplace communication and formal/informal register; N1 — advanced reading, implicit meaning, rhetoric, specialist contexts. Each lesson: independent Can-do goal, narrative panels, clickable Japanese lines, contextual grammar, vocabulary, retrieval, transfer/speaking task, answer key and bilingual printable PDF. Japanese remains Japanese, localized glosses only. Preserve original visual canon and context; mark levels not ready.
+Route from Today or Learn → Manga with Eva. No account needed. Native accessible detail disclosures and furigana toggle. Four lazy WebP assets (131528 B); no images baked into main JS. PDFs (3 pages each) only downloaded on request. Existing SRS is unchanged; manga does NOT send vocabulary to SRS, add points, track individual progress, measure speaking, or provide audio. These are future integration options, not features of this pilot.
+Build from index/: npm run build; npm test; npm run generate:manga-pdf (requires Playwright Chromium and Noto Sans CJK JP, or set CHROME_PATH to an installed Chromium executable; font installed at OS level). E2E: npx playwright test tests/e2e/manga.spec.ts. The separate cloud test harness uses Pixel 5 and Desktop Chrome with local @sparticuz/chromium, no project runtime dependency.
+Source baseline 557a7454aec28959abcddbc7e5fb2309763b29fd. Recovered approved PDF files are preserved byte-for-byte; the four WebP panels decode identically to their corresponding PDF artwork.

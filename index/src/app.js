@@ -7110,6 +7110,23 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
     function scrollLocationKey() {
         return location.pathname + location.search + location.hash;
     }
+    let mangaRenderer = null, mangaRendererPromise = null, mangaRendererError = false;
+    function renderMangaRoute() {
+        if (mangaRenderer) return mangaRenderer(lang());
+        if (!mangaRendererPromise && !mangaRendererError) {
+            mangaRendererPromise = import("./features/manga/page").then(module => {
+                mangaRenderer = module.renderMangaPage;
+            }).catch(error => {
+                mangaRendererError = true;
+                console.error("Could not load manga lesson", error);
+            }).finally(() => {
+                mangaRendererPromise = null;
+                if (state.route === "manga") render();
+            });
+        }
+        const ru = lang() === "ru";
+        return `<section class="page study-card" data-manga-loading aria-busy="${!mangaRendererError}"><h1>${ru?"Японский в комиксах":"Japanese through manga"}</h1><p>${mangaRendererError?(ru?"Не удалось загрузить урок. Обнови страницу.":"Could not load the lesson. Reload the page."):(ru?"Загрузка урока…":"Loading lesson…")}</p><a class="btn ghost" href="#textbooks">${ru?"К учебникам":"Back to textbooks"}</a></section>`;
+    }
     function renderNow() {
         const renderLocation = scrollLocationKey();
         const scrollIntent = scrollIntentVersion;
@@ -7181,11 +7198,20 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
                 html = renderJlptLessonPage();
             if (state.route === "textbooks")
                 html = renderTextbooksPage();
+            if (state.route === "manga")
+                html = renderMangaRoute();
             if (!html)
                 html = renderNotFoundPage(notFound("hash", "unknown-route", String(state.route || ""), state.route ? [String(state.route)] : []));
             if (!renderContext.isCurrent())
                 return;
+            const oldManga = state.route === "manga" ? app.querySelector("[data-manga-lesson]") : null;
+            const mangaControls = oldManga ? Array.from(oldManga.querySelectorAll("details, input")).map(el => el.tagName === "DETAILS" ? el.open : el.checked) : null;
             app.innerHTML = `${html}${renderSiteFooter()}${renderGlobalOverlays()}`;
+            if (mangaControls) Array.from(app.querySelectorAll("[data-manga-lesson] details, [data-manga-lesson] input")).forEach((el, i) => {
+                if (typeof mangaControls[i] === "boolean") {
+                    if (el.tagName === "DETAILS") el.open = mangaControls[i]; else el.checked = mangaControls[i];
+                }
+            });
             syncHomeRecommendations();
             trackFirstPartyRouteView();
             document.body.classList.toggle("modal-open", Boolean(state.detailCardId || isRewardModalVisible() || state.finalTestModal || state.contactModal || state.pwaInstallHelpVisible || state.changelogModal || accountModalOpen));
@@ -9050,7 +9076,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
         $$(".nav-btn").forEach((button) => {
             const route = button.dataset.route;
             const active = route === state.route
-                || (route === "textbooks" && ["learn","jlpt-lesson","writing"].includes(state.route))
+                || (route === "textbooks" && ["learn","jlpt-lesson","writing","manga"].includes(state.route))
                 || (route === "dictionary" && state.route === "kanji")
                 || (route === "textbooks" && publicCommunityAvailable() && ["dictionary","kanji"].includes(state.route))
                 || (route === "profile" && ["stats","achievements","eva-room","download","about"].includes(state.route));
@@ -9348,6 +9374,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
           </div>
         </section>
         ${homeReaderOpen ? `<section class="home-v2-panel" id="home-reader-panel"><button type="button" class="home-panel-close" data-action="home-panel-toggle" data-panel="reader" aria-expanded="true">${escapeHtml(ru ? "Свернуть чтение" : "Collapse reading")} <span aria-hidden="true">−</span></button>${renderDailyReader()}</section>` : ""}
+        <article class="study-card"><div class="section-head"><div><p class="eyebrow">FLASH KANJI · MANGA</p><h2>${escapeHtml(ru ? "Комиксы с Евой" : "Manga with Eva")}</h2><p>${escapeHtml(ru ? "Японские реплики, перевод по нажатию и PDF." : "Tap Japanese dialogue for translations; download the PDF.")}</p></div><a class="btn ghost" href="#manga" data-manga-entry>${escapeHtml(ru ? "Открыть комикс" : "Open manga")}</a></div></article>
         <section class="home-v2-secondary" aria-label="${escapeAttr(ru ? "Дополнительные возможности" : "More learning tools")}">
           <button type="button" class="home-v2-tools" data-action="home-panel-toggle" data-panel="tools" aria-expanded="${homeToolsOpen}" aria-controls="home-extra-panel"><span><strong>${escapeHtml(ru ? "Ещё возможности" : "More tools")}</strong><small>${escapeHtml(ru ? "Кана, учебники, прогресс и общение" : "Kana, textbooks, progress and dialogue")}</small></span><b aria-hidden="true">${homeToolsOpen ? "−" : "+"}</b></button>
           ${homeToolsOpen ? `<div class="home-v2-extra" id="home-extra-panel">
@@ -13052,6 +13079,7 @@ import { resolveJlptLessonCompletionState, resolveJlptLessonStudyState } from ".
             <button class="btn primary" type="button" data-action="open-jlpt-lesson-start" data-jlpt="${escapeAttr(defaultJlptLessonLevel())}">${escapeHtml(labels.study)}</button>
           </div>
         </div>
+        <article class="study-card"><div class="section-head"><div><p class="eyebrow">FLASH KANJI · MANGA · N5</p><h2>${escapeHtml(lang() === "ru" ? "Комиксы с Евой" : "Manga with Eva")}</h2><p>${escapeHtml(lang() === "ru" ? "Интерактивная манга: перевод и грамматика по нажатию. Первый пилот и PDF на двух языках." : "Interactive manga: tap a line for translation and grammar. First pilot and PDFs in two languages.")}</p></div><a class="btn primary" href="#manga" data-manga-entry>${escapeHtml(lang() === "ru" ? "Открыть комикс" : "Open manga")}</a></div></article>
         <div class="textbook-grid" id="textbook-grid">
           ${kanaCards}
           ${items.map((item) => `

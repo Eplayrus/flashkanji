@@ -80,7 +80,8 @@ const SIMPLE_ROUTE_PATHS: Record<string, string> = {
   writing: "/app/writing",
   stats: "/app/stats",
   achievements: "/app/achievements",
-  "eva-room": "/app/eva-room"
+  "eva-room": "/app/eva-room",
+  manga: "/app/manga"
 };
 
 const SIMPLE_TITLES = {
@@ -95,6 +96,7 @@ const SIMPLE_TITLES = {
     stats: "Flash Kanji — Статистика",
     achievements: "Flash Kanji — Достижения",
     "eva-room": "Flash Kanji — Eva Room",
+    manga: "Flash Kanji — Комиксы с Евой",
     "not-found": "Flash Kanji — Страница не найдена"
   },
   en: {
@@ -108,6 +110,7 @@ const SIMPLE_TITLES = {
     stats: "Flash Kanji — Stats",
     achievements: "Flash Kanji — Achievements",
     "eva-room": "Flash Kanji — Eva Room",
+    manga: "Flash Kanji — Manga with Eva",
     "not-found": "Flash Kanji — Not Found"
   }
 } as const;

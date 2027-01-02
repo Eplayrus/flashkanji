@@ -34,7 +34,7 @@ export function approvedAnalyticsBase(raw:unknown,allowLoopbackTest=false):strin
 }
 export function analyticsPageEvent(route:unknown):AnalyticsEvent{
  if(route==="home")return "page_home";
- if(route==="learn"||route==="jlpt-lesson"||route==="textbooks")return "page_learn";
+ if(route==="learn"||route==="jlpt-lesson"||route==="textbooks"||route==="manga")return "page_learn";
  if(route==="review")return "page_review";
  if(route==="community"||route==="profile")return "page_community";
  return "page_other";

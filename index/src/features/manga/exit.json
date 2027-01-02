@@ -1,0 +1,460 @@
+{
+  "id": "exit",
+  "level": "N5",
+  "title": {
+    "ru": "Где выход?",
+    "en": "Where is the exit?"
+  },
+  "story": {
+    "ru": "После игры Ева ищет выход из игрового центра. Посмотри, как она вежливо спрашивает дорогу.",
+    "en": "After gaming, Eva tries to find the exit from the arcade. See how she politely asks for directions."
+  },
+  "goal": {
+    "ru": "Я могу вежливо спросить, где находится знакомое место, и понять простой ответ.",
+    "en": "I can politely ask where a familiar place is and understand a simple answer."
+  },
+  "levels": [
+    {
+      "id": "N5",
+      "title": {
+        "ru": "Первые диалоги",
+        "en": "First conversations"
+      },
+      "status": "pilot"
+    },
+    {
+      "id": "N4",
+      "title": {
+        "ru": "Повседневная жизнь",
+        "en": "Everyday life"
+      },
+      "status": "planned"
+    },
+    {
+      "id": "N3",
+      "title": {
+        "ru": "Больше общения",
+        "en": "More communication"
+      },
+      "status": "planned"
+    },
+    {
+      "id": "N2",
+      "title": {
+        "ru": "Оттенки и стиль",
+        "en": "Nuance and register"
+      },
+      "status": "planned"
+    },
+    {
+      "id": "N1",
+      "title": {
+        "ru": "Сложные темы",
+        "en": "Advanced topics"
+      },
+      "status": "planned"
+    }
+  ],
+  "panels": [
+    {
+      "id": "p1",
+      "image": "panel-01.webp",
+      "alt": {
+        "ru": "Ева спрашивает сотрудника игрового центра, где выход.",
+        "en": "Eva asks an arcade employee for directions."
+      },
+      "lines": [
+        {
+          "id": "u1",
+          "speaker": "eva",
+          "jp": [
+            {
+              "text": "すみません。"
+            },
+            {
+              "text": "出口",
+              "reading": "でぐち"
+            },
+            {
+              "text": "はどこですか。"
+            }
+          ],
+          "translation": {
+            "ru": "Извините. Где выход?",
+            "en": "Excuse me. Where is the exit?"
+          },
+          "grammar": {
+            "ru": "すみません привлекает внимание вежливо. Шаблон X はどこですか спрашивает, где находится X. Частица は читается わ; か в конце показывает вопрос.",
+            "en": "すみません politely gets someone's attention. X はどこですか asks where X is. The topic particle は is pronounced wa; final か marks a question."
+          }
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "image": "panel-02.webp",
+      "alt": {
+        "ru": "Сотрудник показывает на дальнюю дверь.",
+        "en": "The employee points at the distant glass exit."
+      },
+      "lines": [
+        {
+          "id": "u2",
+          "speaker": "employee",
+          "jp": [
+            {
+              "text": "あそこです。"
+            }
+          ],
+          "translation": {
+            "ru": "Вон там.",
+            "en": "Over there."
+          },
+          "grammar": {
+            "ru": "あそこ — место, удалённое и от говорящего, и от собеседника. です делает ответ вежливым.",
+            "en": "あそこ refers to a place away from both the speaker and the listener. です makes the answer polite."
+          }
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "image": "panel-03.webp",
+      "alt": {
+        "ru": "Ева стоит возле стеклянной двери и уточняет.",
+        "en": "Eva stands beside the glass door and checks."
+      },
+      "lines": [
+        {
+          "id": "u3",
+          "speaker": "eva",
+          "jp": [
+            {
+              "text": "ここですか。"
+            }
+          ],
+          "translation": {
+            "ru": "Здесь?",
+            "en": "Is it here?"
+          },
+          "grammar": {
+            "ru": "ここ означает «здесь», рядом с говорящим (Евой). ですか превращает короткий ответ в вежливый вопрос.",
+            "en": "ここ means here, near the speaker (Eva). ですか turns the short expression into a polite question."
+          }
+        }
+      ]
+    },
+    {
+      "id": "p4",
+      "image": "panel-04.webp",
+      "alt": {
+        "ru": "Сотрудник подтверждает, а Ева благодарит его.",
+        "en": "The employee confirms and Eva thanks him."
+      },
+      "lines": [
+        {
+          "id": "u4",
+          "speaker": "employee",
+          "jp": [
+            {
+              "text": "はい、そこです。"
+            }
+          ],
+          "translation": {
+            "ru": "Да, там.",
+            "en": "Yes, that's the place."
+          },
+          "grammar": {
+            "ru": "そこ — место рядом с собеседником (Евой), но не с говорящим. はい подтверждает ответ.",
+            "en": "そこ is near the listener (Eva), not the speaker. はい confirms her question."
+          }
+        },
+        {
+          "id": "u5",
+          "speaker": "eva",
+          "jp": [
+            {
+              "text": "ありがとうございます。"
+            }
+          ],
+          "translation": {
+            "ru": "Спасибо большое.",
+            "en": "Thank you very much."
+          },
+          "grammar": {
+            "ru": "Вежливая благодарность; подходит при разговоре с незнакомым человеком или сотрудником.",
+            "en": "A polite expression of thanks, appropriate when speaking to a stranger or employee."
+          }
+        }
+      ]
+    }
+  ],
+  "vocabulary": [
+    {
+      "jp": [
+        {
+          "text": "出口",
+          "reading": "でぐち"
+        }
+      ],
+      "ru": "выход",
+      "en": "exit"
+    },
+    {
+      "jp": [
+        {
+          "text": "入口",
+          "reading": "いりぐち"
+        }
+      ],
+      "ru": "вход",
+      "en": "entrance"
+    },
+    {
+      "jp": [
+        {
+          "text": "店員",
+          "reading": "てんいん"
+        }
+      ],
+      "ru": "сотрудник магазина / заведения",
+      "en": "shop attendant"
+    },
+    {
+      "jp": [
+        {
+          "text": "ここ"
+        }
+      ],
+      "ru": "здесь, у говорящего",
+      "en": "here, near the speaker"
+    },
+    {
+      "jp": [
+        {
+          "text": "そこ"
+        }
+      ],
+      "ru": "там, у собеседника",
+      "en": "there, near the listener"
+    },
+    {
+      "jp": [
+        {
+          "text": "あそこ"
+        }
+      ],
+      "ru": "вон там, далеко от обоих",
+      "en": "over there, away from both"
+    },
+    {
+      "jp": [
+        {
+          "text": "どこ"
+        }
+      ],
+      "ru": "где",
+      "en": "where"
+    },
+    {
+      "jp": [
+        {
+          "text": "すみません"
+        }
+      ],
+      "ru": "извините / простите",
+      "en": "excuse me"
+    },
+    {
+      "jp": [
+        {
+          "text": "ありがとうございます"
+        }
+      ],
+      "ru": "спасибо большое",
+      "en": "thank you very much"
+    }
+  ],
+  "notes": [
+    {
+      "title": {
+        "ru": "Спрашиваем о месте",
+        "en": "Asking about a place"
+      },
+      "example": [
+        {
+          "text": "入口",
+          "reading": "いりぐち"
+        },
+        {
+          "text": "はどこですか。"
+        }
+      ],
+      "body": {
+        "ru": "После названия места ставим は, затем どこですか. Название места можно заменить, сохраняя структуру вопроса.",
+        "en": "Put は after the name of the place, then どこですか. Swap the place name while keeping the same question pattern."
+      }
+    },
+    {
+      "title": {
+        "ru": "Три указательных слова",
+        "en": "Three location words"
+      },
+      "example": [
+        {
+          "text": "ここ・そこ・あそこ"
+        }
+      ],
+      "body": {
+        "ru": "Указывай относительно говорящего: ここ рядом с ним, そこ рядом с собеседником, あそこ далеко от обоих. Если место неизвестно, спрашивай どこ.",
+        "en": "Use the speaker's position: ここ near the speaker, そこ near the listener, あそこ away from both. Use どこ to ask about an unknown place."
+      }
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "prompt": {
+        "ru": "Что ищет Ева?",
+        "en": "What is Eva looking for?"
+      },
+      "options": [
+        {
+          "id": "a",
+          "jp": [
+            {
+              "text": "入口",
+              "reading": "いりぐち"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "jp": [
+            {
+              "text": "出口",
+              "reading": "でぐち"
+            }
+          ]
+        },
+        {
+          "id": "c",
+          "jp": [
+            {
+              "text": "トイレ"
+            }
+          ]
+        }
+      ],
+      "answer": "b",
+      "why": {
+        "ru": "Она спрашивает о выходе — 出口（でぐち）。",
+        "en": "She asks for the exit — 出口（でぐち）。"
+      }
+    },
+    {
+      "id": "q2",
+      "prompt": {
+        "ru": "Ты хочешь спросить, где вход. Выбери вежливый вопрос.",
+        "en": "You want to ask where the entrance is. Choose the polite question."
+      },
+      "options": [
+        {
+          "id": "a",
+          "jp": [
+            {
+              "text": "入口",
+              "reading": "いりぐち"
+            },
+            {
+              "text": "はここです。"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "jp": [
+            {
+              "text": "入口",
+              "reading": "いりぐち"
+            },
+            {
+              "text": "はあそこです。"
+            }
+          ]
+        },
+        {
+          "id": "c",
+          "jp": [
+            {
+              "text": "入口",
+              "reading": "いりぐち"
+            },
+            {
+              "text": "はどこですか。"
+            }
+          ]
+        }
+      ],
+      "answer": "c",
+      "why": {
+        "ru": "どこですか — вопрос «где?», а ここです и あそこです — ответы.",
+        "en": "どこですか asks where something is; ここです and あそこです are answers."
+      }
+    },
+    {
+      "id": "q3",
+      "prompt": {
+        "ru": "Дверь находится возле собеседника. Как ответишь?",
+        "en": "The door is near your listener. How do you answer?"
+      },
+      "options": [
+        {
+          "id": "a",
+          "jp": [
+            {
+              "text": "そこです。"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "jp": [
+            {
+              "text": "ここです。"
+            }
+          ]
+        },
+        {
+          "id": "c",
+          "jp": [
+            {
+              "text": "あそこです。"
+            }
+          ]
+        }
+      ],
+      "answer": "a",
+      "why": {
+        "ru": "そこ указывает на место рядом с собеседником.",
+        "en": "そこ points to a place near the listener."
+      }
+    }
+  ],
+  "task": {
+    "ru": "Представь, что ты в незнакомом здании. Вежливо спроси, где вход, затем представь ответы о месте рядом с тобой, рядом с собеседником и вдалеке. Произнеси их вслух.",
+    "en": "Imagine you are in an unfamiliar building. Politely ask where the entrance is, then imagine answers for a place near you, near your listener, and far from both. Say your lines aloud."
+  },
+  "sample": [
+    {
+      "text": "すみません。"
+    },
+    {
+      "text": "入口",
+      "reading": "いりぐち"
+    },
+    {
+      "text": "はどこですか。 — ここです。／そこです。／あそこです。 — ありがとうございます。"
+    }
+  ]
+}

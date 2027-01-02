@@ -15,7 +15,8 @@ export const ROUTES = [
   "achievements",
   "eva-room",
   "jlpt-lesson",
-  "textbooks"
+  "textbooks",
+  "manga"
 ] as const;
 
 export const NOT_FOUND_ROUTE = "not-found" as const;
@@ -72,7 +73,8 @@ const SIMPLE_HASH_ROUTES = new Set<AppRoute>([
   "writing",
   "stats",
   "achievements",
-  "eva-room"
+  "eva-room",
+  "manga"
 ]);
 const JLPT_LEVEL_RE = /^n[1-5]$/i;
 const KANA_COURSE_RE = /^(?:hiragana|katakana)$/i;
